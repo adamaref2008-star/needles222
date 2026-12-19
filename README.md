@@ -21,6 +21,8 @@ Your music at the top of the screen, for **Windows** and **macOS**.
 | Mac with M1, M2, M3 or M4 | [Needle-1.0.0-mac-AppleSilicon.zip](https://github.com/adamaref2008-star/needles222/raw/main/downloads/Needle-1.0.0-mac-AppleSilicon.zip) (85 MB) |
 | Intel Mac | [Needle-1.0.0-mac-Intel.zip](https://github.com/adamaref2008-star/needles222/raw/main/downloads/Needle-1.0.0-mac-Intel.zip) (91 MB) |
 
+**Mac says “Needle Not Opened”?** That's normal for apps not registered with Apple. Follow the picture guide: [How to open Needle on your Mac](docs/how-to-open-on-mac.png).
+
 Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" means Apple Silicon, "Processor: Intel…" means Intel.
 
 ## Install
