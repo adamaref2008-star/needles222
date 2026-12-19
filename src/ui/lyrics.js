@@ -37,7 +37,8 @@
   }
   function applyMedia() {
     lv.setMedia(media);
-    const art = media.art ? `url("${media.art}")` : '';
+    const note = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b2a86"/><stop offset="1" stop-color="#c2366e"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><path d="M42 68V34l26-5v32" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="4" stroke-linejoin="round"/><circle cx="36" cy="68" r="7" fill="#fff" fill-opacity=".85"/><circle cx="62" cy="61" r="7" fill="#fff" fill-opacity=".85"/></svg>');
+    const art = `url("${media.art || note}")`;
     $('bar').querySelector('.art').style.backgroundImage = art;
     $('cover').style.backgroundImage = art;
     $('cover').classList.toggle('paused', !media.playing);

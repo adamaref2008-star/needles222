@@ -57,6 +57,37 @@ $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMa
 $propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
 $lastKey = ''
 $lastArt = $null
+$artTries = 0
+
+[Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+function Read-Thumb($thumb) {
+  if ($null -eq $thumb) { return $null }
+  $bytes = $null
+  try {
+    $st = Await ($thumb.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+    if ($st.Size -gt 0) {
+      $reader = [Windows.Storage.Streams.DataReader]::new($st.GetInputStreamAt(0))
+      $null = Await ($reader.LoadAsync([uint32]$st.Size)) ([uint32])
+      $bytes = New-Object byte[] ([int]$st.Size)
+      $reader.ReadBytes($bytes)
+      $reader.Dispose()
+    }
+  } catch { $bytes = $null }
+  if ($null -eq $bytes -or $bytes.Length -lt 16) {
+    try {   # fallback: .NET stream bridge
+      $st = Await ($thumb.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+      $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st)
+      $ms = New-Object System.IO.MemoryStream
+      $net.CopyTo($ms)
+      $bytes = $ms.ToArray()
+    } catch { return $null }
+  }
+  if ($bytes.Length -lt 16) { return $null }
+  $mime = 'image/png'
+  if ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8) { $mime = 'image/jpeg' }
+  elseif ($bytes[0] -eq 0x52 -and $bytes[8] -eq 0x57) { $mime = 'image/webp' }
+  return "data:$mime;base64," + [Convert]::ToBase64String($bytes)
+}
 # A StreamReader over the raw stdin stream reads truly asynchronously
 # ([Console]::In.ReadLineAsync blocks on .NET Framework).
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)
@@ -95,18 +126,14 @@ while ($true) {
     }
     $key = "$($p.Title)|$($p.Artist)|$($s.SourceAppUserModelId)"
     if ($key -ne $lastKey) {
-      $lastKey = $key; $lastArt = $null
-      if ($p.Thumbnail) {
-        try {
-          $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-          $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st)
-          $ms = New-Object System.IO.MemoryStream
-          $net.CopyTo($ms)
-          $lastArt = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray())
-        } catch {}
-      }
-      $out.art = $lastArt
+      $lastKey = $key; $lastArt = $null; $artTries = 0
       $out.newTrack = $true
+    }
+    # Apps often publish the title before the cover, so keep trying for a few seconds.
+    if ($null -eq $lastArt -and $artTries -lt 12) {
+      $artTries++
+      $lastArt = Read-Thumb $p.Thumbnail
+      if ($lastArt) { $out.art = $lastArt; $out.newArt = $true }
     }
     $out.title = $p.Title
     $out.artist = $p.Artist

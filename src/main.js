@@ -268,6 +268,15 @@ function applyMedia(raw) {
   }
 }
 
+// If Windows gives no cover a few seconds into a song, look it up in the iTunes catalogue.
+function winArtFallback(key) {
+  setTimeout(async () => {
+    if (trackKey(media) !== key || media.art) return;
+    const art = await itunesArt(media.artist, media.title);
+    if (art && trackKey(media) === key && !media.art) { media.art = art; broadcast('media', publicMedia()); onArtReady(); }
+  }, 3500);
+}
+
 function startWindowsMedia() {
   const script = path.join(__dirname, 'media', 'win-media.ps1').replace('app.asar', 'app.asar.unpacked');
   winProc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
@@ -281,9 +290,13 @@ function startWindowsMedia() {
       if (!line.startsWith('{')) continue;
       try {
         const j = JSON.parse(line);
-        if (!j.newTrack) delete j.art; // art is only sent on track change
+        if (j.newTrack && !j.newArt) j.art = null;     // new song: drop the old cover until its own arrives
+        else if (!j.newArt) delete j.art;               // art is only sent when it changes
         if (j.title && !store.get().island.videos && /chrome|edge|firefox|brave|opera/i.test(j.app || '')) { delete j.title; }
+        const before = media.art;
         applyMedia(j);
+        if (j.newTrack && j.title) winArtFallback(trackKey(media));
+        if (j.newArt && media.art && media.art !== before) onArtReady();
       } catch {}
     }
   });
