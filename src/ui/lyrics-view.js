@@ -84,7 +84,7 @@
 
     _render(lines, idx) {
       const st = this.settings.style;
-      if (this._stageStyle !== st) { this.stage.innerHTML = ''; this._stageStyle = st; this._words = null; this._links = null; }
+      if (this._stageStyle !== st) { this.stage.innerHTML = ''; this._stageStyle = st; this._words = null; this._links = null; this._constIdx = null; }
       if (!lines) { this._stageStyle = null; return this._empty(); }
       const cur = lines[Math.max(0, idx)];
       const text = idx < 0 ? '♪' : (cur.text || '♪');
@@ -143,50 +143,89 @@
       this._words = [...box.children];
     }
 
-    // Constellation: every word is a star; lines draw between them as the words are sung.
+    // Constellation: every word is a star. Each new line grows out of the last one, so the
+    // song builds a web of small words joined by thin lines; the word being sung glows in
+    // the album's colour with a ring on its star. Older lines fade, then drift away.
     _renderConstellation(text, idx) {
-      const old = this.stage.querySelector('.lv-const');
-      if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 700); }
-      const box = el('div', 'lv-const', this.stage);
-      const rnd = hash(text + idx);
-      const spread = (this.settings.scatter ?? 45) / 100;
-      const words = text.split(/\s+/).filter(Boolean);
-      const n = words.length;
-      // Short lines run left to right; long ones turn back like a constellation's arc.
-      const rows = n > 6 ? 2 : 1, perRow = Math.ceil(n / rows);
-      const pts = words.map((_, i) => {
-        const row = Math.floor(i / perRow), k = i % perRow, cnt = Math.min(perRow, n - row * perRow);
-        let t = cnt > 1 ? k / (cnt - 1) : 0.5;
-        if (row === 1) t = 1 - t;
-        const x = 14 + t * 72 + (rnd() - 0.5) * 8 * spread;
-        const baseY = rows === 1 ? 50 : row === 0 ? 36 : 66;
-        const y = baseY + (rnd() - 0.5) * 30 * spread * (rows === 1 ? 1.4 : 0.8);
-        return [Math.max(8, Math.min(92, x)), Math.max(14, Math.min(86, y))];
-      });
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      box.appendChild(svg);
-      this._links = [];
-      for (let i = 1; i < n; i++) {
-        const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        ln.setAttribute('x1', pts[i - 1][0] + '%'); ln.setAttribute('y1', pts[i - 1][1] + '%');
-        ln.setAttribute('x2', pts[i][0] + '%'); ln.setAttribute('y2', pts[i][1] + '%');
-        svg.appendChild(ln); this._links.push(ln);
+      let web = this.stage.querySelector('.lv-const');
+      const restart = !web || this._constSong !== this.media?.title || idx < (this._constIdx ?? -1) || idx > (this._constIdx ?? -1) + 4;
+      if (restart) {
+        this.stage.innerHTML = '';
+        web = el('div', 'lv-const', this.stage);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        web.appendChild(svg);
+        this._web = { svg, nodes: [], lines: [] };
+        this._constSong = this.media?.title;
       }
-      // Dash lengths in real pixels so each line draws in smoothly from star to star.
-      const W = box.clientWidth || 1000, H = box.clientHeight || 600;
-      this._links.forEach((ln, i) => {
-        const L = Math.hypot((pts[i + 1][0] - pts[i][0]) / 100 * W, (pts[i + 1][1] - pts[i][1]) / 100 * H) + 2;
-        ln.style.setProperty('--L', L.toFixed(1) + 'px');
-      });
-      this._words = words.map((w, i) => {
-        const s = el('div', 'cs', box);
-        s.style.left = pts[i][0] + '%'; s.style.top = pts[i][1] + '%';
-        s.style.setProperty('--tw', (rnd() * 3).toFixed(2) + 's');
-        el('i', '', s);
-        const lab = el('span', '', s); lab.textContent = w;
-        if (pts[i][1] > 72) s.classList.add('below');
-        return s;
-      });
+      this._constIdx = idx;
+      const W = web.clientWidth || 1000, H = web.clientHeight || 600;
+      const st = this._web, rnd = hash(text + idx), spread = 0.6 + ((this.settings.scatter ?? 45) / 100) * 0.8;
+
+      // age what is already there: the line before stays dim, older ones leave
+      for (const nd of st.nodes) nd.age++;
+      for (const ln of st.lines) ln.age++;
+      st.nodes = st.nodes.filter((nd) => { if (nd.age > 2) { nd.el.classList.add('gone'); setTimeout(() => nd.el.remove(), 900); return false; } nd.el.classList.toggle('old', nd.age > 0); nd.el.classList.remove('now'); return true; });
+      st.lines = st.lines.filter((ln) => { if (ln.age > 2) { ln.el.classList.add('gone'); setTimeout(() => ln.el.remove(), 900); return false; } ln.el.classList.toggle('old', ln.age > 0); return true; });
+
+      // place the new words by a wandering walk; each word's real size is measured so
+      // labels never overlap one another, whatever the size of the view
+      const words = text.split(/\s+/).filter(Boolean);
+      const prev = st.nodes.filter((n) => n.age === 1).at(-1);
+      const boxes = st.nodes.map((n) => n.box);
+      const unit = Math.min(W, H), stepMax = Math.max(50, Math.min(220, Math.max(W, H) * 0.16)) * spread;
+      let cur = prev ? [prev.x / 100 * W, prev.y / 100 * H] : [W * (0.2 + rnd() * 0.2), H * (0.3 + rnd() * 0.4)];
+      let heading = rnd() * Math.PI * 2;
+      const fresh = [];
+      const hit = (r, q) => !(r[2] + 8 < q[0] || q[2] + 8 < r[0] || r[3] + 4 < q[1] || q[3] + 4 < r[1]);
+      for (const w of words) {
+        const node = { age: 0, el: el('div', 'cs', web) };
+        el('i', '', node.el);
+        const lab = el('span', '', node.el); lab.textContent = w;
+        const lw = lab.offsetWidth * 1.75 + 16, lh = lab.offsetHeight * 1.5 || 20; // room for the bigger "now" size
+        let best = null, bestScore = -Infinity;
+        const all = boxes.concat(fresh.map((f) => f.box));
+        const tryAt = (x, y, ang) => {
+          const left = x + lw > W - 10;
+          const r = left ? [x - lw, y - lh / 2, x + 6, y + lh / 2] : [x - 6, y - lh / 2, x + lw, y + lh / 2];
+          if (r[0] < 6 || r[2] > W - 6 || r[1] < H * 0.06 || r[3] > H * 0.94) return;
+          const clash = all.filter((q) => hit(r, q)).length;
+          const gap = all.reduce((m, q) => Math.min(m, Math.hypot((q[0] + q[2]) / 2 - x, (q[1] + q[3]) / 2 - y)), unit);
+          const centre = Math.hypot((x - W * 0.5) / W, (y - H * 0.5) / H);
+          const score = -clash * 1000 + Math.min(gap, unit * 0.3) / unit * 40 - centre * 10 + rnd() * 4;
+          if (score > bestScore) { bestScore = score; best = { x, y, ang, r, left }; }
+        };
+        for (let k = 0; k < 28; k++) {
+          const ang = heading + (rnd() - 0.5) * (k < 14 ? 1.8 : 4.5), len = stepMax * (0.55 + rnd() * 0.45);
+          tryAt(cur[0] + Math.cos(ang) * len, cur[1] + Math.sin(ang) * Math.min(len, H * 0.3), ang);
+        }
+        // nowhere clear along the walk: look anywhere on screen
+        if (bestScore <= -1000 || !best) for (let k = 0; k < 60; k++) {
+          const x = W * (0.06 + rnd() * 0.84), y = H * (0.1 + rnd() * 0.8);
+          tryAt(x, y, Math.atan2(y - cur[1], x - cur[0]));
+        }
+        if (!best) { const x = W * (0.15 + rnd() * 0.55), y = H * (0.2 + rnd() * 0.6); best = { x, y, ang: heading, r: [x - 6, y - lh / 2, x + lw, y + lh / 2], left: false }; }
+        heading = best.ang; cur = [best.x, best.y];
+        node.x = best.x / W * 100; node.y = best.y / H * 100; node.box = best.r;
+        node.el.style.left = node.x + '%'; node.el.style.top = node.y + '%';
+        node.el.style.setProperty('--tw', (rnd() * 3).toFixed(2) + 's');
+        if (best.left) node.el.classList.add('left');
+        fresh.push(node);
+      }
+      // links: from the last star of the previous line, then star to star
+      this._links = [];
+      const chain = prev ? [prev, ...fresh] : fresh;
+      for (let i = 1; i < chain.length; i++) {
+        const a = chain[i - 1], b = chain[i];
+        const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        ln.setAttribute('x1', a.x + '%'); ln.setAttribute('y1', a.y + '%'); ln.setAttribute('x2', b.x + '%'); ln.setAttribute('y2', b.y + '%');
+        ln.style.setProperty('--L', (Math.hypot((b.x - a.x) / 100 * W, (b.y - a.y) / 100 * H) + 2).toFixed(1) + 'px');
+        st.svg.appendChild(ln);
+        st.lines.push({ el: ln, age: 0 });
+        this._links.push(ln);
+      }
+      this._linkOffset = prev ? 0 : 1; // with a previous line, link i leads to word i
+      st.nodes.push(...fresh);
+      this._words = fresh.map((n) => n.el);
     }
 
     _renderTerminal(lines, idx) {
@@ -210,7 +249,11 @@
       if ((st === 'bigwords' || st === 'stars' || st === 'constellation') && this._words) {
         const n = this._words.length;
         this._words.forEach((w, i) => w.classList.toggle('lit', f * n * 1.15 >= i));
-        if (st === 'constellation' && this._links) this._links.forEach((l, i) => l.classList.toggle('lit', f * n * 1.15 >= i + 1));
+        if (st === 'constellation' && this._links) {
+          this._links.forEach((l, i) => l.classList.toggle('lit', f * n * 1.15 >= i + this._linkOffset));
+          let last = -1; this._words.forEach((w, i) => { if (w.classList.contains('lit')) last = i; });
+          this._words.forEach((w, i) => w.classList.toggle('now', i === last));
+        }
       } else if (st === 'terminal' && this._typing) {
         const full = this._typing.dataset.full;
         const k = Math.min(full.length, Math.ceil(Math.min(1, f * 2.2) * full.length));
