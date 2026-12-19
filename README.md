@@ -15,13 +15,7 @@ Your music at the top of the screen, for **Windows** and **macOS**.
 
 ## Download
 
-Get the latest version from **[Releases](https://github.com/adamaref2008-star/needles222/releases/latest)**:
-
-| You have | Download |
-|---|---|
-| Windows 10/11 | `Needle-Setup-1.0.0-x64.exe` (installer) or `Needle-Portable-1.0.0-x64.exe` (no install) |
-| Mac with M1–M4 | `Needle-1.0.0-mac-AppleSilicon.zip` |
-| Intel Mac | `Needle-1.0.0-mac-Intel.zip` |
+**Windows 10/11:** [Download Needle-Setup-1.0.0-x64.exe](https://github.com/adamaref2008-star/needles222/raw/main/downloads/Needle-Setup-1.0.0-x64.exe) (81 MB)
 
 ## Install
 
