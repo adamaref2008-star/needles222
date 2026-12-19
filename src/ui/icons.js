@@ -20,6 +20,7 @@
     bigwords: s('<path d="M3 17 7 7l4 10M4.5 13.5h5M13 17l3.2-8 3.3 8M14 14.5h4.4"/>'),
     lens: s('<circle cx="12" cy="12" r="8"/><path d="M12 4c2.5 2.5 2.5 13.5 0 16M4 12c3-1.5 13-1.5 16 0M6.5 6.5l11 11"/>'),
     stars: s('<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7-5.6-1.9L10.1 9Z" fill="currentColor"/><path d="M18.5 3.5v3M17 5h3M5.5 16.5v3M4 18h3"/>'),
+    constellation: s('<path d="M4 17 9 8l6 5 5-8" stroke-width="1.3" opacity=".7"/><circle cx="4" cy="17" r="1.8" fill="currentColor"/><circle cx="9" cy="8" r="1.8" fill="currentColor"/><circle cx="15" cy="13" r="1.8" fill="currentColor"/><circle cx="20" cy="5" r="2.2" fill="currentColor"/>'),
     terminal: s('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 3 2-3 2M12.5 15H17"/>'),
     turntable: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>'),
     sleeve: s('<rect x="3.5" y="6" width="11" height="12.5" rx="2"/><path d="M14.5 7.5a5.5 5.5 0 0 1 0 9.5"/><path d="M17.5 9a5.5 5.5 0 0 1 0 6.5"/>'),

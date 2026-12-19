@@ -84,12 +84,14 @@
 
     _render(lines, idx) {
       const st = this.settings.style;
-      if (!lines) return this._empty();
+      if (this._stageStyle !== st) { this.stage.innerHTML = ''; this._stageStyle = st; this._words = null; this._links = null; }
+      if (!lines) { this._stageStyle = null; return this._empty(); }
       const cur = lines[Math.max(0, idx)];
       const text = idx < 0 ? '♪' : (cur.text || '♪');
       if (st === 'lines' || st === 'lens') return this._renderList(lines, idx, st === 'lens');
       if (st === 'terminal') return this._renderTerminal(lines, idx);
       if (st === 'bigwords') return this._renderBig(text, idx);
+      if (st === 'constellation') return this._renderConstellation(text, idx);
       return this._renderStars(text, idx);
     }
 
@@ -141,6 +143,52 @@
       this._words = [...box.children];
     }
 
+    // Constellation: every word is a star; lines draw between them as the words are sung.
+    _renderConstellation(text, idx) {
+      const old = this.stage.querySelector('.lv-const');
+      if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 700); }
+      const box = el('div', 'lv-const', this.stage);
+      const rnd = hash(text + idx);
+      const spread = (this.settings.scatter ?? 45) / 100;
+      const words = text.split(/\s+/).filter(Boolean);
+      const n = words.length;
+      // Short lines run left to right; long ones turn back like a constellation's arc.
+      const rows = n > 6 ? 2 : 1, perRow = Math.ceil(n / rows);
+      const pts = words.map((_, i) => {
+        const row = Math.floor(i / perRow), k = i % perRow, cnt = Math.min(perRow, n - row * perRow);
+        let t = cnt > 1 ? k / (cnt - 1) : 0.5;
+        if (row === 1) t = 1 - t;
+        const x = 14 + t * 72 + (rnd() - 0.5) * 8 * spread;
+        const baseY = rows === 1 ? 50 : row === 0 ? 36 : 66;
+        const y = baseY + (rnd() - 0.5) * 30 * spread * (rows === 1 ? 1.4 : 0.8);
+        return [Math.max(8, Math.min(92, x)), Math.max(14, Math.min(86, y))];
+      });
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      box.appendChild(svg);
+      this._links = [];
+      for (let i = 1; i < n; i++) {
+        const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        ln.setAttribute('x1', pts[i - 1][0] + '%'); ln.setAttribute('y1', pts[i - 1][1] + '%');
+        ln.setAttribute('x2', pts[i][0] + '%'); ln.setAttribute('y2', pts[i][1] + '%');
+        svg.appendChild(ln); this._links.push(ln);
+      }
+      // Dash lengths in real pixels so each line draws in smoothly from star to star.
+      const W = box.clientWidth || 1000, H = box.clientHeight || 600;
+      this._links.forEach((ln, i) => {
+        const L = Math.hypot((pts[i + 1][0] - pts[i][0]) / 100 * W, (pts[i + 1][1] - pts[i][1]) / 100 * H) + 2;
+        ln.style.setProperty('--L', L.toFixed(1) + 'px');
+      });
+      this._words = words.map((w, i) => {
+        const s = el('div', 'cs', box);
+        s.style.left = pts[i][0] + '%'; s.style.top = pts[i][1] + '%';
+        s.style.setProperty('--tw', (rnd() * 3).toFixed(2) + 's');
+        el('i', '', s);
+        const lab = el('span', '', s); lab.textContent = w;
+        if (pts[i][1] > 72) s.classList.add('below');
+        return s;
+      });
+    }
+
     _renderTerminal(lines, idx) {
       let term = this.stage.querySelector('.lv-term');
       if (!term) { this.stage.innerHTML = ''; term = el('div', 'lv-term', this.stage); }
@@ -159,9 +207,10 @@
       const span = Math.min(8, Math.max(1.2, (nxt ? nxt.t : cur.t + 4) - cur.t));
       const f = Math.max(0, Math.min(1, (t - cur.t) / span));
       const st = this.settings.style;
-      if ((st === 'bigwords' || st === 'stars') && this._words) {
+      if ((st === 'bigwords' || st === 'stars' || st === 'constellation') && this._words) {
         const n = this._words.length;
         this._words.forEach((w, i) => w.classList.toggle('lit', f * n * 1.15 >= i));
+        if (st === 'constellation' && this._links) this._links.forEach((l, i) => l.classList.toggle('lit', f * n * 1.15 >= i + 1));
       } else if (st === 'terminal' && this._typing) {
         const full = this._typing.dataset.full;
         const k = Math.min(full.length, Math.ceil(Math.min(1, f * 2.2) * full.length));

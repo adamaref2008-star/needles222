@@ -26,7 +26,7 @@
 
 /* twinkling stars for the "Stars" style */
 .lv-sky { opacity: 0; transition: opacity .6s; pointer-events: none; }
-.lv[data-style="stars"] .lv-sky { opacity: 1; }
+.lv[data-style="stars"] .lv-sky, .lv[data-style="constellation"] .lv-sky { opacity: 1; }
 .lv-sky i { position: absolute; width: var(--sz); height: var(--sz); border-radius: 50%; background: var(--lv-text); box-shadow: 0 0 6px var(--lv-text); animation: lv-twinkle 4s ease-in-out infinite; }
 @keyframes lv-twinkle { 0%,100% { opacity: .1; } 50% { opacity: .8; } }
 
@@ -83,3 +83,27 @@
 .lv-compact .lv-term { bottom: 18cqh; font-size: clamp(10px, 4cqw, 20px); }
 .lv-compact .lv-big { font-size: clamp(16px, 9cqw, 44px); }
 .lv-compact .lv-stars span { font-size: clamp(12px, 7cqw, 34px); }
+
+/* constellation */
+.lv-const { position: absolute; inset: 0; transition: opacity .7s, filter .7s; }
+.lv-const.out { opacity: 0; filter: blur(8px); }
+.lv-const svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.lv-const line { stroke: var(--lv-text); stroke-width: 1.6; stroke-linecap: round; opacity: .85; stroke-dasharray: var(--L); stroke-dashoffset: var(--L);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--lv-text) 70%, transparent)); transition: stroke-dashoffset .9s cubic-bezier(.4,0,.2,1); }
+.lv-const line.lit { stroke-dashoffset: 0; }
+.lv-const .cs { position: absolute; width: 0; height: 0; }
+.lv-const .cs i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--lv-text);
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--lv-text) 70%, transparent), 0 0 30px 6px color-mix(in srgb, var(--lv-text) 30%, transparent);
+  opacity: .25; transform: scale(.45); transition: opacity .5s, transform .7s cubic-bezier(.2,1.6,.4,1); animation: lv-twinkle 3s ease-in-out infinite; animation-delay: var(--tw); }
+.lv-const .cs i::before, .lv-const .cs i::after { content: ""; position: absolute; left: 50%; top: 50%; background: var(--lv-text); border-radius: 2px; opacity: 0; transition: opacity .5s; }
+.lv-const .cs i::before { width: 26px; height: 1.5px; transform: translate(-50%, -50%); }
+.lv-const .cs i::after { width: 1.5px; height: 26px; transform: translate(-50%, -50%); }
+.lv-const .cs.lit i { opacity: 1; transform: scale(1); animation: none; }
+.lv-const .cs.lit i::before, .lv-const .cs.lit i::after { opacity: .55; }
+.lv-const .cs span { position: absolute; left: 0; bottom: 14px; transform: translate(-50%, 6px); white-space: nowrap;
+  font-size: clamp(13px, 3.6cqw, 56px); font-weight: 750; letter-spacing: .01em; opacity: 0; filter: blur(5px);
+  text-shadow: 0 0 16px color-mix(in srgb, var(--lv-text) 50%, transparent); transition: opacity .6s, transform .8s cubic-bezier(.2,1.4,.4,1), filter .6s; }
+.lv-const .cs.below span { bottom: auto; top: 14px; transform: translate(-50%, -6px); }
+.lv-const .cs.lit span { opacity: 1; filter: none; transform: translate(-50%, 0); }
+.lv-compact .lv-const .cs span { font-size: clamp(11px, 5cqw, 24px); }
+.lv-compact .lv-const .cs i { left: -3px; top: -3px; width: 6px; height: 6px; }

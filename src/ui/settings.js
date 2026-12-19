@@ -336,7 +336,7 @@
     { id: 'lyrics', title: 'Lyrics', icon: 'lyrics', build: () => [
       LyricsPreview(),
       Label('Style'),
-      Card(Tiles('lyrics.style', [['lines', 'Lines', 'lines'], ['bigwords', 'Big Words', 'bigwords'], ['lens', 'Lens', 'lens'], ['stars', 'Stars', 'stars'], ['terminal', 'Terminal', 'terminal']])),
+      Card(Tiles('lyrics.style', [['lines', 'Lines', 'lines'], ['bigwords', 'Big Words', 'bigwords'], ['lens', 'Lens', 'lens'], ['stars', 'Stars', 'stars'], ['constellation', 'Constellation', 'constellation'], ['terminal', 'Terminal', 'terminal']])),
       Note('Click the cover twice on the lock screen to open the lyrics.'),
       Label('Background'),
       Card(h('div', { class: 'row col' }, Seg('lyrics.background', [['black', 'Black'], ['white', 'White'], ['cover', 'Cover'], ['aura', 'Aura'], ['live', 'Live']], 'accent wrap'))),
