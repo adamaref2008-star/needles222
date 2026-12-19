@@ -45,7 +45,8 @@ window.NEEDLE_DEFAULTS = {
     "playerOpacity": 100,
     "record": true,
     "hotkey": true,
-    "idleLock": "off"
+    "idleLock": "off",
+    "lyrics": true
   },
   "desktop": {
     "enabled": false,
@@ -136,5 +137,6 @@ window.NEEDLE_DEFAULTS = {
   },
   "notes": {
     "text": ""
-  }
+  },
+  "schema": 2
 };

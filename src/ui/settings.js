@@ -228,7 +228,8 @@
     const bg = h('div', { class: 'bg' }), tm = h('div', { class: 'tm' }), wd = h('div', { class: 'wd' });
     const pa = h('i'), pt = h('b'), pr = h('span');
     const plr = h('div', { class: 'plr' }, pa, h('div', { style: { minWidth: 0 } }, pt, pr));
-    const box = h('div', { class: 'lockprev' }, bg, h('div', { class: 'shade' }), h('div', { class: 'clk' }, wd, tm), plr);
+    const ly = h('div', { class: 'ly' });
+    const box = h('div', { class: 'lockprev' }, bg, h('div', { class: 'shade' }), h('div', { class: 'clk' }, wd, tm), ly, plr);
     let imgFor = {};
     const draw = async () => {
       const L = S.lockScreen;
@@ -238,12 +239,14 @@
         src = imgFor[L.background] || src;
       }
       bg.style.backgroundImage = L.background === 'live' ? `url("${artNow()}")` : `url("${src}")`;
-      bg.style.filter = `blur(${(L.blur / 100) * 14}px) brightness(.75) saturate(${L.background === 'live' ? 1.6 : 1.1})`;
+      bg.style.filter = L.lyrics ? `blur(${(L.blur / 100) * 2}px) brightness(.5) saturate(1.15)` : `blur(${(L.blur / 100) * 14}px) brightness(.75) saturate(${L.background === 'live' ? 1.6 : 1.1})`;
       const d = new Date();
       tm.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
       wd.textContent = d.toLocaleDateString([], { weekday: 'long' });
       tm.className = 'tm cf-' + L.clockStyle + (L.glass ? ' glassy' : '');
       box.style.setProperty('--cs', L.clockSize / 100);
+      ly.style.display = L.lyrics ? '' : 'none';
+      ly.textContent = media.title && lyr?.synced?.length ? (lyr.synced[Math.max(0, N.lineIndex(lyr, N.pos(media)))]?.text || '♪') : 'Turn it up and drive away';
       pa.style.backgroundImage = `url("${artNow()}")`;
       pt.textContent = media.title || 'Golden Hour Drive'; pr.textContent = media.title ? media.artist : 'The Lanterns';
       const a = L.playerOpacity / 100;
@@ -447,6 +450,9 @@
       Label('Sounds'),
       Card(Row('bell', 'Lock Sound', 'A click as your screen locks, like a phone', h('button', { class: 'btn icon', 'aria-label': 'Play lock sound', onclick: () => playChime('lock') }, icon('play')), Toggle('lockScreen.lockSound')),
         Row('unlock', 'Unlock Sound', 'Light chimes as it opens', h('button', { class: 'btn icon', 'aria-label': 'Play unlock sound', onclick: () => playChime('unlock') }, icon('play')), Toggle('lockScreen.unlockSound'))),
+      Label('Lyrics'),
+      Card(ToggleRow('lyrics', 'Lyrics on the Lock Screen', 'lockScreen.lyrics', 'The words play between the clock and the player'),
+        ShowIf(() => S.lockScreen.lyrics, Row('stars', 'Style', null, h('button', { class: 'btn', onclick: () => navigate('lyrics') }, 'Change in Lyrics…')))),
       Label('Player'),
       Card(ToggleRow('vinyl', 'Record', 'lockScreen.record', 'A record spins out from the cover'),
         Row('glass', 'Glass', null, Seg('lockScreen.player', [['liquid', 'Liquid'], ['frosted', 'Frosted'], ['dark', 'Dark']], 'mini')),

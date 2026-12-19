@@ -278,9 +278,10 @@ input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color
 .lockprev { position: relative; height: 210px; border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line); box-shadow: var(--shadow); container-type: size; }
 .lockprev .bg { position: absolute; inset: -6%; background: #222 center/cover; transition: filter .4s, opacity .4s; }
 .lockprev .shade { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,.05), rgba(0,0,0,.45)); }
-.lockprev .clk { position: absolute; left: 0; right: 0; top: 14%; text-align: center; color: #fff; }
+.lockprev .clk { position: absolute; left: 0; right: 0; top: 8%; text-align: center; color: #fff; }
 .lockprev .clk .wd { font-size: 3.4cqw; letter-spacing: .5em; opacity: .9; text-transform: uppercase; padding-left: .5em; }
 .lockprev .clk .tm { font-size: calc(24cqh * var(--cs, 1)); line-height: 1; margin-top: 2px; }
+.lockprev .ly { position: absolute; left: 8%; right: 8%; top: 52%; transform: translateY(-50%); text-align: center; color: #ffe6b0; font-weight: 700; font-size: 4.2cqw; text-shadow: 0 0 14px rgba(255,200,120,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lockprev .plr { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); width: 46%; display: flex; gap: 8px; align-items: center; padding: 7px; border-radius: 10px; color: #fff; font-size: 2.6cqw; }
 .lockprev .plr i { width: 16cqh; height: 16cqh; border-radius: 6px; background: #444 center/cover; flex: none; }
 .lockprev .plr b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

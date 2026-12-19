@@ -48,7 +48,11 @@
     }
     bg.style.backgroundImage = src ? `url("${src}")` : 'linear-gradient(135deg,#1d1530,#3a1424)';
     bg.classList.toggle('live', L.background === 'live');
-    bg.style.filter = `blur(${(L.blur / 100) * 48}px) brightness(.72) saturate(${L.background === 'live' ? 1.5 : 1.1})`;
+    // With lyrics playing, the album stays clearly visible behind the words (only lightly softened and dimmed).
+    const withLyrics = L.lyrics !== false;
+    const blurPx = withLyrics ? (L.blur / 100) * 6 : (L.blur / 100) * 48;
+    bg.style.filter = `blur(${blurPx}px) brightness(${withLyrics ? 0.5 : 0.72}) saturate(${L.background === 'live' ? 1.5 : 1.15})`;
+    bg.classList.toggle('sharp', withLyrics);
     const tm = $('clock').querySelector('.time');
     tm.className = 'time cf-' + (L.clockStyle || 'rounded') + (L.glass ? ' glassy' : '');
     $('clock').style.setProperty('--cs', (L.clockSize || 100) / 100);
@@ -59,6 +63,7 @@
   function applySettings() {
     lv.setSettings(S.lyrics);
     document.body.classList.toggle('lockmode', lockMode);
+    document.body.classList.toggle('lylock', lockMode && S.lockScreen.lyrics !== false);
     $('lock').classList.toggle('gone', !lockMode);
     applyLockLook();
     $('hint').textContent = lockMode ? 'Click the cover for lyrics · click anywhere else or press Esc to unlock' : 'Esc to close · Space to play or pause';

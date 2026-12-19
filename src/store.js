@@ -15,7 +15,7 @@ const DEFAULTS = {
     enabled: true, idleMinutes: 5, clock: true, look: 'cover', controls: true,
     background: 'cover', blur: 100, picture: null, clockStyle: 'rounded', glass: false, clockSize: 100,
     lockSound: true, unlockSound: true, player: 'dark', playerOpacity: 100, record: true,
-    hotkey: true, idleLock: 'off',
+    hotkey: true, idleLock: 'off', lyrics: true,
   },
   desktop: { enabled: false, style: 'aura', x: null, y: null },
   taskbar: {

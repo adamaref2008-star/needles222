@@ -676,6 +676,19 @@ app.whenReady().then(() => {
   powerMonitor.on('on-battery', () => broadcast('moment', { type: 'charging', value: false }));
   powerMonitor.on('lock-screen', () => { if (store.get().lyrics.openWhenLocked && media.playing) openLyrics('lock'); });
 
+  // Test hook (developers only): NEEDLE_TEST_SONG=1 plays a fake song with lyrics; NEEDLE_TEST_LOCK=1 then opens the lock screen.
+  if (process.env.NEEDLE_TEST_SONG) {
+    setTimeout(async () => {
+      const art = await imageDataUrl(path.join(__dirname, '..', 'assets', 'icon.png'));
+      applyMedia({ title: 'Test Song', artist: 'Needle', album: 'Test', app: 'Test', playing: true, position: 3, duration: 120, art });
+      setTimeout(() => {   // after the real lyrics lookup for the fake song has finished
+        lyrics = { key: trackKey(media), loading: false, plain: null,
+          synced: ['Under the city lights', 'We dance until the morning', 'Every star is calling', 'Hold on to the night'].map((t, i) => ({ t: i * 4, text: t })) };
+        broadcast('lyrics', lyrics);
+        if (process.env.NEEDLE_TEST_LOCK) openLyrics('lock');
+      }, 2500);
+    }, 1500);
+  }
   const hidden = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
   if (!hidden) createSettings();
   else if (IS_MAC && store.get().general.hideDock) app.dock?.hide();

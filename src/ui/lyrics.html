@@ -34,6 +34,7 @@
     .lockbg { position: fixed; inset: -4%; z-index: 2; background: #111 center/cover; opacity: 0; transition: opacity .7s, filter .4s; pointer-events: none; }
     body.lockmode .lockbg { opacity: 1; }
     .lockbg.live { animation: lb-live 26s ease-in-out infinite alternate; }
+    .lockbg.sharp { inset: -1%; }
     @keyframes lb-live { from { transform: scale(1.08) rotate(0deg); } to { transform: scale(1.3) rotate(6deg) translate(2%, -2%); } }
     .lockshade { position: fixed; inset: 0; z-index: 2; background: radial-gradient(ellipse at center, rgba(0,0,0,.05), rgba(0,0,0,.5)); opacity: 0; transition: opacity .7s; pointer-events: none; }
     body.lockmode .lockshade { opacity: 1; }
@@ -66,7 +67,14 @@
     .lock .prog .track i { display: block; height: 100%; background: #fff; }
     .lock .ctl { justify-content: center; gap: 36px; margin-top: 8px; } .lock .ctl .ic { width: 24px; height: 24px; } .lock .ctl .play .ic { width: 32px; height: 32px; }
     .hint { position: fixed; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 12px; opacity: .45; z-index: 3; }
+    /* the lock screen: lyrics play between the clock and the player, over the lock background */
     body.lockmode #lv .lv-stage, body.lockmode #lv .lv-meta, body.lockmode #lv .lv-sky { opacity: 0; transition: opacity .6s; }
+    body.lockmode #lv .lv-bg { opacity: 0; }
+    body.lockmode.lylock #lv { z-index: 3; background: transparent; pointer-events: none; }
+    body.lockmode.lylock #lv .lv-stage, body.lockmode.lylock #lv .lv-sky { opacity: 1; }
+    body.lockmode.lylock #lv .lv-stage { top: calc(9vh + clamp(110px, 17vw, 250px)); bottom: calc(8vh + 190px); }
+    body.lockmode.lylock #lv .lv-stage { overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); }
+    body.lockmode .lock { z-index: 4; }
     body.lockmode .bar { display: none; }
     #lv .lv-meta { transition: opacity .5s; } body:not(.idle):not(.lockmode) #lv .lv-meta { opacity: 0; }
   </style>

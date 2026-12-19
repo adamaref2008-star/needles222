@@ -42,7 +42,7 @@
       const s = this.settings, r = this.root, c = this.colors;
       r.dataset.bg = s.background; r.dataset.style = s.style;
       r.style.setProperty('--lv-text', this._textColor());
-      r.style.setProperty('--lv-accent', c?.vibrant || '#a855f7');
+      r.style.setProperty('--lv-accent', readable(c?.vibrant || '#a855f7', s.background === 'white'));
       if (this.media?.art) this.bgImg.style.backgroundImage = `url("${this.media.art}")`;
       const pal = c?.palette || ['#7c3aed', '#db2777', '#f97316', '#0ea5e9'];
       [...this.bgAura.children].forEach((b, i) => { b.style.background = pal[i % pal.length]; });
@@ -141,6 +141,30 @@
         s.style.setProperty('--rot', `${((rnd() - 0.5) * 12 * spread).toFixed(1)}deg`);
       });
       this._words = [...box.children];
+      this._unclash(box, rnd);
+    }
+
+    // Move words that would cover each other to the nearest clear spot.
+    _unclash(box, rnd) {
+      const W = box.clientWidth || 1000, H = box.clientHeight || 600;
+      const placed = [];
+      for (const s of this._words) {
+        const sc = parseFloat(s.style.getPropertyValue('--sc')) || 1;
+        const w = s.offsetWidth * sc + 16, h = s.offsetHeight * sc + 6;
+        const x = parseFloat(s.style.left) / 100 * W, y = parseFloat(s.style.top) / 100 * H;
+        const rectAt = (cx, cy) => [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+        const clashes = (r) => placed.filter((q) => !(r[2] < q[0] || q[2] < r[0] || r[3] < q[1] || q[3] < r[1])).length;
+        let best = rectAt(x, y), bestC = clashes(best), bx = x, by = y;
+        for (let k = 0; k < 40 && bestC > 0; k++) {
+          const ang = rnd() * Math.PI * 2, rad = (k + 1) * Math.max(10, h * 0.6);
+          const cx = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, x + Math.cos(ang) * rad));
+          const cy = Math.min(H - h / 2 - 4, Math.max(h / 2 + 4, y + Math.sin(ang) * rad * 0.6));
+          const r = rectAt(cx, cy), c = clashes(r);
+          if (c < bestC) { bestC = c; best = r; bx = cx; by = cy; }
+        }
+        placed.push(best);
+        s.style.left = (bx / W * 100) + '%'; s.style.top = (by / H * 100) + '%';
+      }
     }
 
     // Constellation: every word is a star. Each new line grows out of the last one, so the
@@ -262,6 +286,17 @@
     }
   }
 
+  // Keep the album's colour but make sure it stands out: bright on dark backgrounds, deep on white.
+  function readable(hex, onWhite) {
+    const n = parseInt(hex.slice(1, 7), 16); let r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+    const lum = () => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    if (onWhite) { while (lum() > 0.45) { r *= 0.85; g *= 0.85; b *= 0.85; } }
+    else {
+      const mx = Math.max(r, g, b) || 1; const k = 255 / mx; r *= k; g *= k; b *= k;   // full brightness, same hue
+      while (lum() < 0.6) { r += (255 - r) * 0.18; g += (255 - g) * 0.18; b += (255 - b) * 0.18; }
+    }
+    return '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+  }
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   window.LyricsView = LyricsView;
   window.LYRIC_COLORS = PALETTE;
