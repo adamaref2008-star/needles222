@@ -38,7 +38,12 @@
     const on = (ch) => (fn) => { (listeners[ch] ||= []).push(fn); return () => {}; };
     const state = {
       settings: null, platform: 'darwin', version: '1.0.0', notch: true,
-      media: { ...SAMPLE.media(), position: 42 },
+      media: { ...SAMPLE.media(), position: 42, volume: 0.14 },
+      audio: {
+        devices: [{ id: 'a', name: 'Headphone (Realtek(R) Audio)', def: true }, { id: 'b', name: 'Speaker (Realtek(R) Audio)', def: false }],
+        apps: [{ pid: 0, name: 'System Sounds', vol: 1, sys: true }, { pid: 42, name: 'Spotify.exe', vol: 0.8, sys: false }],
+        brightness: 100,
+      },
       lyrics: SAMPLE.lyrics,
     };
     window.needle = {
@@ -63,10 +68,14 @@
         if (cmd === 'next' || cmd === 'prev') { m.position = 0; m.at = Date.now(); }
         emit('media', { ...m });
       },
+      sys: (cmd, ...a) => { if (cmd === 'vol') { state.media.volume = Number(a[0]); emit('media', { ...state.media }); } },
+      albumColor: () => {}, openCalendar: () => {}, pickPicture: async () => null, lockImage: async () => null,
+      onAudio: on('audio'), onSys: on('sys'), onFullscreen: on('fullscreen'),
       onSettings: on('settings'), onMedia: on('media'), onLyrics: on('lyrics'), onMoment: on('moment'),
       onBeat: on('beat'), onKey: on('key'), onFace: on('face'), onRenderWallpaper: on('render-wallpaper'),
       _emit: emit,
     };
+    setInterval(() => emit('sys', { cpu: 0.04 + Math.random() * 0.08, mem: 0.48 + Math.random() * 0.03 }), 2000);
   }
 
   // ---- time

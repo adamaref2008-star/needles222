@@ -17,20 +17,65 @@ window.NEEDLE_DEFAULTS = {
     "videos": true,
     "volume": true,
     "charging": true,
-    "hoverToOpen": true
+    "hoverToOpen": true,
+    "tint": 35,
+    "place": "",
+    "screen": "main",
+    "awayFullscreen": true,
+    "wide": false,
+    "cpu": true,
+    "calendar": true,
+    "headphones": true
   },
   "lockScreen": {
     "enabled": true,
     "idleMinutes": 5,
     "clock": true,
     "look": "cover",
-    "controls": true
+    "controls": true,
+    "background": "cover",
+    "blur": 100,
+    "picture": null,
+    "clockStyle": "rounded",
+    "glass": false,
+    "clockSize": 100,
+    "lockSound": true,
+    "unlockSound": true,
+    "player": "dark",
+    "playerOpacity": 100,
+    "record": true,
+    "hotkey": true,
+    "idleLock": "off"
   },
   "desktop": {
     "enabled": false,
     "style": "aura",
     "x": null,
     "y": null
+  },
+  "taskbar": {
+    "enabled": false,
+    "hideLine": false,
+    "empty": {
+      "style": "acrylic",
+      "color": "album",
+      "opacity": 0
+    },
+    "open": {
+      "on": false,
+      "style": "blur",
+      "color": "black",
+      "opacity": 40
+    },
+    "max": {
+      "on": true,
+      "style": "acrylic",
+      "color": "black",
+      "opacity": 80
+    },
+    "start": false,
+    "search": false,
+    "taskview": false
   },
   "lyrics": {
     "style": "stars",
@@ -85,7 +130,7 @@ window.NEEDLE_DEFAULTS = {
   "general": {
     "launchAtLogin": false,
     "tray": true,
-    "appearance": "system",
+    "appearance": "dark",
     "accent": "#a855f7",
     "hideDock": false
   },

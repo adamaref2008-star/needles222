@@ -1,7 +1,7 @@
 // Needle — main process
 const {
   app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, net,
-  powerMonitor, powerSaveBlocker, session, desktopCapturer, shell, nativeTheme,
+  powerMonitor, powerSaveBlocker, session, desktopCapturer, shell, nativeTheme, globalShortcut, dialog,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -93,7 +93,7 @@ function primaryInfo() {
   return { d, hasNotch, menuBar };
 }
 
-const ISLAND_W = 760, ISLAND_H = 420;
+const ISLAND_W = 960, ISLAND_H = 440;
 function createIsland() {
   const { d } = primaryInfo();
   const w = new BrowserWindow(winTransparentBase({
@@ -104,16 +104,21 @@ function createIsland() {
   }));
   wins.island = w;
   w.setAlwaysOnTop(true, 'screen-saver');
-  if (IS_MAC) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  if (IS_MAC) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !store.get().island.awayFullscreen });
   w.setIgnoreMouseEvents(true, { forward: true });
   w.loadFile(UI('island.html'), { query: { platform: process.platform, notch: String(primaryInfo().hasNotch) } });
   w.once('ready-to-show', () => { w.showInactive(); });
   w.on('closed', () => { wins.island = null; });
 }
 
+let islandDisplayId = null;
+function islandDisplay() {
+  if (store?.get().island.screen === 'mouse') return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  return screen.getPrimaryDisplay();
+}
 function placeIsland() {
   const w = wins.island; if (!w || w.isDestroyed()) return;
-  const { d } = primaryInfo();
+  const d = islandDisplay(); islandDisplayId = d.id;
   w.setBounds({ x: Math.round(d.bounds.x + d.bounds.width / 2 - ISLAND_W / 2), y: d.bounds.y, width: ISLAND_W, height: ISLAND_H });
 }
 
@@ -232,6 +237,10 @@ function setSetting(key, value) {
   if (root === 'faceUnlock') syncFace();
   if (root === 'keys') syncKeys();
   if (root === 'lyrics') updateScreenBlocker();
+  if (root === 'taskbar') syncTaskbar();
+  if (root === 'lockScreen') syncHotkey();
+  if (key === 'island.screen') placeIsland();
+  if (key === 'island.awayFullscreen' && IS_MAC) wins.island?.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !value });
   if (root === 'wallpapers') syncWallpaper(true);
   if (key === 'general.tray') syncTray();
   if (key === 'general.launchAtLogin') app.setLoginItemSettings({ openAtLogin: !!value, openAsHidden: true });
@@ -293,6 +302,13 @@ function startWindowsMedia() {
         if (j.newTrack && !j.newArt) j.art = null;     // new song: drop the old cover until its own arrives
         else if (!j.newArt) delete j.art;               // art is only sent when it changes
         if (j.title && !store.get().island.videos && /chrome|edge|firefox|brave|opera/i.test(j.app || '')) { delete j.title; }
+        if (j.devices || j.apps || j.brightness != null) {
+          sysAudio = { ...sysAudio, ...(j.devices ? { devices: j.devices } : {}), ...(j.apps ? { apps: j.apps } : {}), ...(j.brightness != null ? { brightness: j.brightness } : {}) };
+        }
+        if (j.volume != null) sysAudio.volume = j.volume;
+        if (j.muted != null) sysAudio.muted = j.muted;
+        if (j.devices || j.apps || j.brightness != null) broadcast('audio', sysAudio);
+        if (j.fullscreen != null && j.fullscreen !== fullscreenApp) { fullscreenApp = j.fullscreen; broadcast('fullscreen', fullscreenApp); }
         const before = media.art;
         applyMedia(j);
         if (j.newTrack && j.title) winArtFallback(trackKey(media));
@@ -300,7 +316,65 @@ function startWindowsMedia() {
       } catch {}
     }
   });
+  winProc.stderr.on('data', (d) => console.warn('[win-media]', String(d).trim()));
   winProc.on('exit', () => { winProc = null; if (!app.isQuitting) setTimeout(startWindowsMedia, 3000); });
+  setTimeout(syncTaskbar, 2500); // after the helper has compiled its system code
+}
+
+// ---------------------------------------------------------------- system: audio, brightness, taskbar, CPU
+let sysAudio = { devices: [], apps: [], brightness: null, volume: null, muted: false };
+let fullscreenApp = false;
+let albumColor = '#8b5cf6';
+
+function sysCommand(cmd, args = []) {
+  if (IS_WIN && winProc) { winProc.stdin.write([cmd, ...args].join(' ') + '\n'); return; }
+  if (IS_MAC) {
+    if (cmd === 'vol') execFile('osascript', ['-e', `set volume output volume ${Math.round(Number(args[0]) * 100)}`], () => {});
+    if (cmd === 'mute') execFile('osascript', ['-e', `set volume output muted ${args[0] === '1'}`], () => {});
+  }
+}
+
+const TB_STYLE = { normal: 0, opaque: 1, clear: 2, blur: 3, acrylic: 4 };
+const TB_COLORS = { black: '#000000', grey: '#8e8e93', night: '#1c1c2e', blue: '#3b6fd8', pink: '#d63384', orange: '#e8892c', teal: '#20a39e', purple: '#8b5cf6' };
+function tbColor(c, opacity) {
+  const hex = c === 'album' ? albumColor : (TB_COLORS[c] || c || '#000000');
+  const rgb = parseInt(hex.replace('#', '').slice(0, 6), 16) >>> 0;
+  const a = Math.round(Math.max(0, Math.min(100, opacity)) * 2.55);
+  return (((a << 24) >>> 0) + rgb) >>> 0;
+}
+function syncTaskbar() {
+  if (!IS_WIN || !winProc) return;
+  const t = store.get().taskbar;
+  const S = (x) => TB_STYLE[x.style] ?? 0;
+  sysCommand('tb', [t.enabled ? 1 : 0, S(t.empty), tbColor(t.empty.color, t.empty.opacity), S(t.open), tbColor(t.open.color, t.open.opacity), t.open.on ? 1 : 0,
+    S(t.max), tbColor(t.max.color, t.max.opacity), t.max.on ? 1 : 0, t.start ? 1 : 0, t.search ? 1 : 0, t.taskview ? 1 : 0, process.pid]);
+}
+
+let cpuPrev = null;
+function sampleSystem() {
+  const cpus = os.cpus();
+  const tot = cpus.reduce((a, c) => { const t = c.times; a.idle += t.idle; a.all += t.user + t.nice + t.sys + t.idle + t.irq; return a; }, { idle: 0, all: 0 });
+  let cpu = 0;
+  if (cpuPrev) { const dAll = tot.all - cpuPrev.all, dIdle = tot.idle - cpuPrev.idle; cpu = dAll > 0 ? 1 - dIdle / dAll : 0; }
+  cpuPrev = tot;
+  const mem = 1 - os.freemem() / os.totalmem();
+  wins.island?.webContents.send('sys', { cpu: Math.max(0, Math.min(1, cpu)), mem });
+}
+
+// ---------------------------------------------------------------- Needle Lock
+function syncHotkey() {
+  globalShortcut.unregisterAll();
+  if (store.get().lockScreen.hotkey) {
+    try { globalShortcut.register('CommandOrControl+Alt+L', () => openLyrics('lock')); } catch {}
+  }
+}
+async function imageDataUrl(file) {
+  try {
+    const buf = await fs.promises.readFile(file);
+    const ext = path.extname(file).slice(1).toLowerCase();
+    const type = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp' }[ext] || 'jpeg';
+    return `data:image/${type};base64,${buf.toString('base64')}`;
+  } catch { return null; }
 }
 
 const MAC_JXA = `
@@ -483,18 +557,50 @@ function idleWatch() {
   setInterval(() => {
     const s = store.get().lockScreen;
     const idle = powerMonitor.getSystemIdleTime();
-    if (s.enabled && media.playing && idle >= s.idleMinutes * 60 && !wins.lock) openLyrics('lock');
-  }, 5000);
+    const mins = Number(s.idleLock) || 0;
+    if (mins && idle >= mins * 60 && !wins.lock) openLyrics('lock');
+    if (store.get().island.screen === 'mouse') {
+      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      if (d.id !== islandDisplayId) placeIsland();
+    }
+  }, 1000);
 }
 
 // ---------------------------------------------------------------- IPC
 function registerIpc() {
-  ipcMain.handle('get-state', () => ({ settings: store.get(), media: publicMedia(), lyrics, platform: process.platform, version: app.getVersion(), notch: primaryInfo().hasNotch }));
+  ipcMain.handle('get-state', () => ({ settings: store.get(), media: publicMedia(), lyrics, platform: process.platform, version: app.getVersion(), notch: primaryInfo().hasNotch, audio: sysAudio, fullscreen: fullscreenApp }));
+  ipcMain.on('sys', (_e, { cmd, args }) => {
+    if (!['vol', 'mute', 'dev', 'appvol', 'bright', 'audio'].includes(cmd)) return;
+    sysCommand(cmd, (args || []).map(String).map((a) => a.replace(/[\r\n]/g, '')));
+  });
+  ipcMain.on('album-color', (_e, c) => { if (/^#[0-9a-f]{6}$/i.test(c) && c !== albumColor) { albumColor = c; syncTaskbar(); } });
+  ipcMain.on('open-calendar', () => {
+    if (IS_WIN) shell.openExternal('outlookcal:').catch(() => shell.openExternal('ms-calendar:'));
+    else if (IS_MAC) shell.openPath('/System/Applications/Calendar.app');
+  });
+  ipcMain.handle('pick-picture', async () => {
+    const r = await dialog.showOpenDialog(wins.settings || undefined, { properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    setSetting('lockScreen.picture', r.filePaths[0]);
+    return r.filePaths[0];
+  });
+  ipcMain.handle('lock-image', async (_e, kind) => {
+    if (kind === 'picture') { const f = store.get().lockScreen.picture; return f ? imageDataUrl(f) : null; }
+    if (kind === 'desktop') { const f = originalWallpaper || await getWallpaper(); return f ? imageDataUrl(f) : null; }
+    return null;
+  });
   ipcMain.on('set', (_e, { key, value }) => setSetting(key, value));
   ipcMain.on('reset', () => { store.reset(); broadcast('settings', store.get()); syncAll(); });
   ipcMain.on('media', (_e, { cmd, arg }) => mediaCommand(cmd, arg));
   ipcMain.on('open', (_e, what) => {
     if (what === 'settings') createSettings();
+    if (typeof what === 'string' && what.startsWith('settings:')) {
+      const page = what.slice(9).replace(/[^a-z]/g, '');
+      const had = wins.settings && !wins.settings.isDestroyed();
+      createSettings();
+      const send = () => wins.settings?.webContents.send('go', page);
+      if (had) send(); else wins.settings.webContents.once('did-finish-load', () => setTimeout(send, 300));
+    }
     if (what === 'lyrics') openLyrics('lyrics');
     if (what === 'lock') openLyrics('lock');
   });
@@ -528,7 +634,7 @@ let facePaused = false;
 function syncAll() {
   const s = store.get();
   nativeTheme.themeSource = s.general.appearance;
-  syncGlow(); syncDesktop(); syncFace(); syncKeys(); syncTray(); syncWallpaper(false); updateScreenBlocker();
+  syncGlow(); syncDesktop(); syncFace(); syncKeys(); syncTray(); syncWallpaper(false); updateScreenBlocker(); syncHotkey(); syncTaskbar(); placeIsland();
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -561,6 +667,7 @@ app.whenReady().then(() => {
   createIsland();
   syncAll();
   idleWatch();
+  setInterval(sampleSystem, 2000); sampleSystem();
   if (IS_WIN) startWindowsMedia(); else if (IS_MAC) startMacMedia();
   screen.on('display-metrics-changed', placeIsland);
   screen.on('display-added', placeIsland);
@@ -580,7 +687,9 @@ app.on('window-all-closed', (e) => e?.preventDefault?.()); // keep running in th
 app.on('before-quit', () => {
   app.isQuitting = true;
   store?.flush();
-  if (winProc) winProc.kill();
+  globalShortcut.unregisterAll();
+  // give the taskbar back to Windows, then close the helper's input so it exits by itself
+  if (winProc) { try { winProc.stdin.end('tb 0 0 0 0 0 0 0 0 0 0 0 0 0\n'); } catch { winProc.kill(); } }
   clearTimeout(macTimer);
   if (uioRunning) try { uio.uIOhook.stop(); } catch {}
   if (originalWallpaper && store?.get().wallpapers.restoreOnQuit) setWallpaper(originalWallpaper);

@@ -17,7 +17,18 @@
     root.querySelector('.next').onclick = (e) => { e.stopPropagation(); needle.media('next'); };
     root.querySelector('.play').onclick = (e) => { e.stopPropagation(); needle.media('toggle'); };
   }
-  const close = () => { document.body.style.transition = 'opacity .35s'; document.body.style.opacity = 0; setTimeout(() => needle.closeSelf(), 340); };
+  function chime(kind) {
+    try {
+      const c = new AudioContext(), t = c.currentTime;
+      const notes = kind === 'lock' ? [[880, 0], [660, 0.07]] : [[660, 0], [990, 0.08]];
+      notes.forEach(([f, d]) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.2, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.25); o.connect(g); g.connect(c.destination); o.start(t + d); o.stop(t + d + 0.3); });
+    } catch {}
+  }
+  const startedLocked = lockMode;
+  const close = () => {
+    if (startedLocked && S.lockScreen.unlockSound) chime('unlock');
+    document.body.style.transition = 'opacity .35s'; document.body.style.opacity = 0; setTimeout(() => needle.closeSelf(), 380);
+  };
   $('close').onclick = close;
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') close();
@@ -26,14 +37,31 @@
     if (e.key === 'ArrowLeft') needle.media('prev');
   });
 
+  let lockImgs = {};
+  async function applyLockLook() {
+    const L = S.lockScreen, bg = $('lockbg');
+    let src = media.art;
+    if (L.background === 'desktop' || L.background === 'picture') {
+      const k = L.background + (L.picture || '');
+      if (!(k in lockImgs)) lockImgs[k] = await needle.lockImage?.(L.background);
+      src = lockImgs[k] || media.art;
+    }
+    bg.style.backgroundImage = src ? `url("${src}")` : 'linear-gradient(135deg,#1d1530,#3a1424)';
+    bg.classList.toggle('live', L.background === 'live');
+    bg.style.filter = `blur(${(L.blur / 100) * 48}px) brightness(.72) saturate(${L.background === 'live' ? 1.5 : 1.1})`;
+    const tm = $('clock').querySelector('.time');
+    tm.className = 'time cf-' + (L.clockStyle || 'rounded') + (L.glass ? ' glassy' : '');
+    $('clock').style.setProperty('--cs', (L.clockSize || 100) / 100);
+    const pl = $('lplayer');
+    pl.className = `lplayer ${L.player || 'dark'}` + (L.record ? ' record' : '') + (media.playing ? ' playing' : '');
+    pl.style.setProperty('--po', (L.playerOpacity ?? 100) / 100);
+  }
   function applySettings() {
-    const look = lockMode ? { background: S.lockScreen.look === 'black' ? 'black' : S.lockScreen.look } : {};
-    lv.setSettings({ ...S.lyrics, ...look });
+    lv.setSettings(S.lyrics);
     document.body.classList.toggle('lockmode', lockMode);
     $('lock').classList.toggle('gone', !lockMode);
-    $('clock').style.display = S.lockScreen.clock ? '' : 'none';
-    $('lctl').style.display = S.lockScreen.controls ? '' : 'none';
-    $('hint').textContent = lockMode ? 'Click the cover twice for lyrics · Esc to close' : 'Esc to close · Space to play or pause';
+    applyLockLook();
+    $('hint').textContent = lockMode ? 'Click the cover for lyrics · click anywhere else or press Esc to unlock' : 'Esc to close · Space to play or pause';
   }
   function applyMedia() {
     lv.setMedia(media);
@@ -41,7 +69,8 @@
     const art = `url("${media.art || note}")`;
     $('bar').querySelector('.art').style.backgroundImage = art;
     $('cover').style.backgroundImage = art;
-    $('cover').classList.toggle('paused', !media.playing);
+    $('lplayer').classList.toggle('playing', !!media.playing);
+    $('lplayer').style.setProperty('--art', art);
     $('bar').querySelector('b').textContent = media.title || 'Nothing Playing';
     $('bar').querySelector('span').textContent = media.artist || '';
     $('lt').textContent = media.title || 'Nothing Playing';
@@ -49,17 +78,19 @@
     const p = ic(media.playing ? 'pause' : 'play');
     $('bar').querySelector('.play').innerHTML = p; $('lctl').querySelector('.play').innerHTML = p;
   }
-  // double-click the cover → lyrics
-  $('cover').addEventListener('dblclick', () => { lockMode = false; applySettings(); });
-  // click empty space on the away screen → leave
-  $('lock').addEventListener('click', (e) => { if (e.target === $('lock')) close(); });
+  // click the cover → the lyrics take the screen; the player's buttons work without unlocking
+  $('cover').addEventListener('click', (e) => { e.stopPropagation(); lockMode = false; applySettings(); });
+  $('lplayer').addEventListener('click', (e) => e.stopPropagation());
+  // click anywhere else on the lock screen → unlock
+  $('lock').addEventListener('click', () => close());
+  if (lockMode && S.lockScreen.lockSound) chime('lock');
 
   // clock + progress
   function tick() {
     requestAnimationFrame(tick);
     const d = new Date();
     $('clock').querySelector('.time').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
-    $('clock').querySelector('.date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    $('clock').querySelector('.date').textContent = d.toLocaleDateString([], { weekday: 'long' });
     const pos = N.pos(media), f = media.duration ? (pos / media.duration) * 100 : 0;
     $('bar').querySelector('.prog i').style.width = f + '%';
     $('lprog').querySelector('i').style.width = f + '%';
@@ -74,7 +105,7 @@
   window.addEventListener('mousemove', wake); wake();
 
   needle.onSettings((s) => { S = s; applySettings(); });
-  needle.onMedia((m) => { media = m; applyMedia(); });
+  needle.onMedia((m) => { const artChanged = m.art !== media.art; media = m; applyMedia(); if (artChanged) applyLockLook(); else $('lplayer').classList.toggle('playing', !!m.playing); });
   needle.onLyrics((l) => lv.setLyrics(l));
   applySettings(); applyMedia(); lv.setLyrics(st.lyrics);
 })();

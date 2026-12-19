@@ -19,45 +19,31 @@ function Await($op, [Type]$type) {
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
 [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 
-# System volume through Core Audio (for the island's volume moment)
+# System controls (volume, output devices, per-app volume, taskbar) — see win-sys.cs
+$sysOk = $false
 try {
-Add-Type -TypeDefinition @'
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {
-  int f(); int g(); int h(); int i();
-  int SetMasterVolumeLevelScalar(float fLevel, System.Guid pguidEventContext);
-  int j();
-  int GetMasterVolumeLevelScalar(out float pfLevel);
-  int k(); int l(); int m(); int n();
-  int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, System.Guid pguidEventContext);
-  int GetMute(out bool pbMute);
+  Add-Type -TypeDefinition (Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'win-sys.cs')) -Language CSharp -ErrorAction Stop
+  $sysOk = $true
+} catch { [Console]::Error.WriteLine("win-sys: " + $_.Exception.Message) }
+
+# Screen brightness (laptop / built-in screens only)
+$brightOk = $true
+function Get-Brightness {
+  if (-not $script:brightOk) { return $null }
+  try { return [int]((Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness) }
+  catch { $script:brightOk = $false; return $null }
 }
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice { int Activate(ref System.Guid id, int clsCtx, int activationParams, out IAudioEndpointVolume aev); }
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator { int f(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint); }
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
-public class NeedleAudio {
-  static IAudioEndpointVolume Vol() {
-    var e = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
-    IMMDevice dev = null;
-    Marshal.ThrowExceptionForHR(e.GetDefaultAudioEndpoint(0, 1, out dev));
-    IAudioEndpointVolume v = null; var id = typeof(IAudioEndpointVolume).GUID;
-    Marshal.ThrowExceptionForHR(dev.Activate(ref id, 23, 0, out v));
-    return v;
-  }
-  public static float Volume() { float v = -1; Vol().GetMasterVolumeLevelScalar(out v); return v; }
-  public static bool Muted() { bool m = false; Vol().GetMute(out m); return m; }
+function Set-Brightness([int]$v) {
+  try { Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]0; Brightness = [byte]([Math]::Max(0, [Math]::Min(100, $v))) } | Out-Null } catch {}
 }
-'@
-} catch {}
 
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 $propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
 $lastKey = ''
 $lastArt = $null
 $artTries = 0
+$audioTick = 0
+$brightTick = 0
 
 [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 function Read-Thumb($thumb) {
@@ -108,12 +94,37 @@ while ($true) {
         'seek'   { $null = $s.TryChangePlaybackPositionAsync([long]([double]$parts[1] * 10000000)) }
       }
     }
+    $parts = $cmd.Trim().Split(' ')
+    try {
+      switch ($parts[0]) {
+        'vol'    { if ($sysOk) { [NeedleSys.Audio]::SetVolume([float]$parts[1]) } }
+        'mute'   { if ($sysOk) { [NeedleSys.Audio]::SetMute($parts[1] -eq '1') } }
+        'dev'    { if ($sysOk) { [NeedleSys.Audio]::SetDefault($cmd.Trim().Substring(4)) }; $audioTick = 0 }
+        'appvol' { if ($sysOk) { [NeedleSys.Audio]::SetAppVolume([int]$parts[1], [float]$parts[2]) } }
+        'bright' { Set-Brightness ([int]$parts[1]); $brightTick = 0 }
+        'tb'     { if ($sysOk) { [NeedleSys.Taskbar]::Configure($parts[1] -eq '1', [int]$parts[2], [uint32]$parts[3], [int]$parts[4], [uint32]$parts[5], $parts[6] -eq '1', [int]$parts[7], [uint32]$parts[8], $parts[9] -eq '1', $parts[10] -eq '1', $parts[11] -eq '1', $parts[12] -eq '1', [int]$parts[13]) } }
+        'audio'  { $audioTick = 0 }
+      }
+    } catch {}
     $readTask = $stdin.ReadLineAsync()
   }
 
   # ---- current session ----
   $out = @{ ok = $true; t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
-  try { $out.volume = [NeedleAudio]::Volume(); $out.muted = [NeedleAudio]::Muted() } catch {}
+  if ($sysOk) {
+    try { $out.volume = [NeedleSys.Audio]::Volume(); $out.muted = [NeedleSys.Audio]::Muted() } catch {}
+    $out.fullscreen = [NeedleSys.Taskbar]::Fullscreen
+    if ($audioTick -le 0) {
+      $audioTick = 4
+      try {
+        $out.devices = @([NeedleSys.Audio]::Devices() | ForEach-Object { @{ id = $_.id; name = $_.name; def = $_.def } })
+        $out.apps = @([NeedleSys.Audio]::Apps() | ForEach-Object { @{ pid = $_.pid; name = $_.name; vol = $_.vol; mute = $_.mute; sys = $_.sys } })
+      } catch {}
+    }
+    $audioTick--
+  }
+  if ($brightTick -le 0) { $brightTick = 10; $b = Get-Brightness; if ($null -ne $b) { $out.brightness = $b } }
+  $brightTick--
   $s = $mgr.GetCurrentSession()
   if ($s) {
     $p = Await ($s.TryGetMediaPropertiesAsync()) $propsType

@@ -16,6 +16,7 @@
   let moment = null, momentTimer = null;
   let hover = false, openTimer = null, closeTimer = null;
   let pageIdx = 0;
+  let awayFull = false;
 
   const NOTCH_W = 200;
   function dims(m) {
@@ -29,7 +30,7 @@
       case 'idle': return notch ? { w: NOTCH_W, h: 32, top, hc } : { w: 140, h: floating ? 8 : 6, top: floating ? 6 : 0, hc };
       case 'compact': return { w: notch ? NOTCH_W + 96 : big ? 340 : 240, h: hc, top, hc };
       case 'moment': return { w: notch ? NOTCH_W + 150 : 330, h: hc, top, hc };
-      case 'open': return { w: big ? 500 : 460, h: (big ? 200 : 186) + (notch ? 26 : 0), top, hc };
+      case 'open': return S.island.wide ? { w: 780, h: 226 + (notch ? 22 : 0), top, hc } : { w: big ? 470 : 430, h: (big ? 214 : 204) + (notch ? 22 : 0), top, hc };
     }
   }
   function apply() {
@@ -48,6 +49,8 @@
     stage.style.setProperty('--top', d.top + 'px');
     stage.style.setProperty('--scale', S.island.scale / 100);
     island.className = `island state-${want} look-${S.island.look}` + (!hasNotch && want === 'idle' ? ' handle' : '');
+    island.style.setProperty('--tint', (0.28 + (S.island.tint ?? 35) / 100 * 0.62).toFixed(2));
+    island.classList.toggle('away', !!awayFull);
     $('compact').classList.toggle('show', want === 'compact');
     $('moment').classList.toggle('show', want === 'moment');
     $('open').classList.toggle('show', want === 'open');
@@ -80,7 +83,7 @@
   // page switching: horizontal swipe (trackpad) or wheel
   let wheelLock = 0;
   island.addEventListener('wheel', (e) => {
-    if (mode !== 'open' || e.target.tagName === 'TEXTAREA') return;
+    if (mode !== 'open' || e.target.tagName === 'TEXTAREA' || e.target.closest('.wheel')) return;
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(d) < 12 || Date.now() < wheelLock) return;
     wheelLock = Date.now() + 450;
@@ -108,6 +111,7 @@
   }
   async function updateColors() {
     colors = await N.colors(media.art);
+    needle.albumColor?.(colors.vibrant);
     island.style.setProperty('--accent', colors.vibrant);
     document.documentElement.style.setProperty('--accent', colors.vibrant);
   }
@@ -180,35 +184,74 @@
   let beatTimeout;
   needle.onBeat((l) => { cBars.setLevels(l); pBars?.setLevels(l); clearTimeout(beatTimeout); beatTimeout = setTimeout(() => { cBars.setLevels(null); pBars?.setLevels(null); }, 400); });
 
-  // ------------------------------------------------------------------ open pages
-  let pBars = null;
-  function pageList() {
-    const p = ['player'];
+  // ------------------------------------------------------------------ open island
+  // Narrow: one page at a time (player, system, calendar, weather, timer, notes), swiped sideways.
+  // Wide: player + system ring + one side panel, picked with the icons on the right edge.
+  let pBars = null, panelIdx = 0, sys = { cpu: 0, mem: 0 };
+  const PANEL_ICON = { calendar: 'calendar', weather: 'weather', timer: 'timer', notes: 'notes' };
+  const isWide = () => !!S.island.wide;
+  function panels() {
+    const p = [];
+    if (S.island.calendar) p.push('calendar');
     if (S.island.weather) p.push('weather');
     if (S.island.timer) p.push('timer');
     if (S.island.notes) p.push('notes');
     return p;
   }
+  function pageList() { return isWide() ? ['wide'] : ['player', ...(S.island.cpu ? ['system'] : []), ...panels()]; }
   function goPage(i) {
+    if (isWide()) { const ps = panels(); if (!ps.length) return; panelIdx = (i + ps.length) % ps.length; renderWidePanel(); return; }
     const list = pageList();
     pageIdx = Math.max(0, Math.min(list.length - 1, i));
     [...$('pages').children].forEach((el, k) => { el.classList.toggle('left', k < pageIdx); el.classList.toggle('right', k > pageIdx); });
     [...$('dots').children].forEach((d, k) => d.classList.toggle('on', k === pageIdx));
     if (list[pageIdx] === 'weather') loadWeather();
   }
+  function expandBtn() {
+    const b = document.createElement('button');
+    b.className = 'expand'; b.title = isWide() ? 'Smaller' : 'Wider'; b.innerHTML = icon(isWide() ? 'shrink' : 'expand');
+    b.onclick = (e) => { e.stopPropagation(); const next = !isWide(); S.island.wide = next; needle.set('island.wide', next); apply(); renderPages(); };
+    return b;
+  }
   function renderPages() {
-    const list = pageList();
     const host = $('pages'); host.innerHTML = '';
+    $('open').classList.toggle('wide', isWide());
+    $('open').querySelector('.expand')?.remove();
+    $('open').appendChild(expandBtn());
+    if (isWide()) {
+      $('dots').innerHTML = '';
+      host.innerHTML = `<div class="wide-grid"><div class="w-player"></div>${S.island.cpu ? '<div class="w-sys"></div>' : ''}<div class="w-sep"></div><div class="w-panel"></div><div class="w-tabs"></div></div>`;
+      buildPlayer(host.querySelector('.w-player'));
+      if (S.island.cpu) buildSystem(host.querySelector('.w-sys'));
+      panelIdx = Math.min(panelIdx, Math.max(0, panels().length - 1));
+      renderWidePanel();
+      return;
+    }
+    const list = pageList();
     $('dots').innerHTML = list.length > 1 ? list.map(() => '<i></i>').join('') : '';
     for (const p of list) {
       const el = document.createElement('div'); el.className = 'page ' + p;
       host.appendChild(el);
-      ({ player: buildPlayer, weather: buildWeather, timer: buildTimer, notes: buildNotes })[p](el);
+      ({ player: buildPlayer, system: buildSystem, calendar: buildCalendar, weather: buildWeather, timer: buildTimer, notes: buildNotes })[p](el);
     }
     goPage(Math.min(pageIdx, list.length - 1));
   }
+  function renderWidePanel() {
+    const ps = panels(), box = $('pages').querySelector('.w-panel'), tabs = $('pages').querySelector('.w-tabs');
+    if (!box) return;
+    tabs.innerHTML = ps.map((p, i) => `<button class="tab${i === panelIdx ? ' on' : ''}" data-i="${i}" title="${p}">${icon(PANEL_ICON[p])}</button>`).join('');
+    tabs.querySelectorAll('.tab').forEach((t) => t.onclick = (e) => { e.stopPropagation(); panelIdx = Number(t.dataset.i); renderWidePanel(); });
+    box.className = 'w-panel'; box.innerHTML = '';
+    const p = ps[panelIdx];
+    if (!p) { box.innerHTML = '<div class="empty">Turn on pages in Needle’s Island settings</div>'; return; }
+    const el = document.createElement('div'); el.className = 'panel-in'; box.appendChild(el);
+    ({ calendar: buildCalendar, weather: buildWeather, timer: buildTimer, notes: buildNotes })[p](el, true);
+    if (p === 'weather') loadWeather();
+  }
 
+  // player
   function buildPlayer(el) {
+    el.classList.add('pl');
     if (!media.title) {
       el.innerHTML = `<div class="empty"><b>Nothing Playing</b>${IS_MAC ? 'Play something in Spotify or Music' : 'Play something in Spotify, Apple Music or your browser'}</div>`;
       pBars = null; return;
@@ -217,23 +260,26 @@
       <div class="p-top">
         <div class="p-art"></div>
         <div class="p-meta"><div class="p-title"></div><div class="p-artist"></div></div>
-        <div class="p-side"><div class="bars"></div><button class="icon-btn lyr" title="Lyrics">${icon('quote')}</button></div>
+        <div class="p-side"><div class="bars"></div></div>
       </div>
       <div class="p-prog"><span class="t1">0:00</span><div class="p-track"><i></i></div><span class="t2">0:00</span></div>
       <div class="p-ctl">
-        <button class="prev">${icon('prev')}</button><button class="play">${icon(media.playing ? 'pause' : 'play')}</button><button class="next">${icon('next')}</button>
+        <button class="prev" title="Previous">${icon('prev')}</button><button class="play" title="Play or pause">${icon(media.playing ? 'pause' : 'play')}</button><button class="next" title="Next">${icon('next')}</button>
+        <button class="out" title="Where the sound plays">${icon('headphone')}</button>
+        <button class="lyr" title="Lyrics">${icon('quote')}</button>
       </div>`;
     pBars = N.bars(el.querySelector('.bars'), 5);
     el.querySelector('.prev').onclick = () => needle.media('prev');
     el.querySelector('.next').onclick = () => needle.media('next');
     el.querySelector('.play').onclick = () => needle.media('toggle');
     el.querySelector('.lyr').onclick = () => needle.open('lyrics');
+    el.querySelector('.out').onclick = () => needle.open('settings:sound');
     const track = el.querySelector('.p-track');
     track.onclick = (e) => { const r = track.getBoundingClientRect(); needle.media('seek', ((e.clientX - r.left) / r.width) * media.duration); };
     fillPlayer();
   }
   function fillPlayer() {
-    const el = $('pages').querySelector('.page.player'); if (!el || !el.querySelector('.p-art')) return;
+    const el = $('pages').querySelector('.pl'); if (!el || !el.querySelector('.p-art')) return;
     const a = el.querySelector('.p-art');
     const vinyl = S.island.cover === 'vinyl';
     a.classList.toggle('vinyl', vinyl);
@@ -248,58 +294,122 @@
   function tickPlayer() {
     requestAnimationFrame(tickPlayer);
     if (mode !== 'open') return;
-    const el = $('pages').querySelector('.page.player .p-prog'); if (!el) return;
+    const el = $('pages').querySelector('.pl .p-prog'); if (!el) return;
     const p = N.pos(media);
     el.querySelector('i').style.width = (media.duration ? (p / media.duration) * 100 : 0) + '%';
     el.querySelector('.t1').textContent = N.fmt(p);
-    el.querySelector('.t2').textContent = '-' + N.fmt(media.duration - p);
+    el.querySelector('.t2').textContent = N.fmt(media.duration);
   }
   requestAnimationFrame(tickPlayer);
 
-  // weather (Open-Meteo, no key)
-  let weather = null, weatherAt = 0;
-  const WCODE = (c) => c <= 1 ? ['sun', 'Clear'] : c <= 3 ? ['cloud', 'Partly Cloudy'] : c <= 48 ? ['cloud', 'Fog'] : c <= 67 || (c >= 80 && c <= 82) ? ['rain', 'Rain'] : c <= 77 || c === 85 || c === 86 ? ['cloud', 'Snow'] : ['rain', 'Storms'];
-  async function loadWeather() {
-    if (weather && Date.now() - weatherAt < 15 * 60e3) return fillWeather();
-    try {
-      const loc = await (await fetch('https://ipwho.is/')).json();
-      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`)).json();
-      const fahr = ['US', 'LR', 'MM'].includes(loc.country_code);
-      const cv = (c) => Math.round(fahr ? c * 9 / 5 + 32 : c);
-      weather = { city: loc.city, temp: cv(w.current.temperature_2m), code: w.current.weather_code, hi: cv(w.daily.temperature_2m_max[0]), lo: cv(w.daily.temperature_2m_min[0]) };
-      weatherAt = Date.now();
-    } catch { weather = null; }
-    fillWeather();
+  // system ring: processor inside, memory outside
+  function ring(r, frac, cls) {
+    const c = 2 * Math.PI * r;
+    return `<circle class="trk ${cls}" r="${r}" cx="60" cy="60"/><circle class="val ${cls}" r="${r}" cx="60" cy="60" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>`;
   }
-  function buildWeather(el) { el.innerHTML = '<div class="w"><div class="empty">Loading weather…</div></div>'; fillWeather(); }
-  function fillWeather() {
-    const el = $('pages').querySelector('.page.weather'); if (!el) return;
-    if (!weather) { el.innerHTML = '<div class="w"><div class="empty" style="width:100%">Weather is on its way…</div></div>'; return; }
-    const [ic, name] = WCODE(weather.code);
-    el.innerHTML = `<div class="w"><div class="w-ic">${icon(ic)}</div><div class="w-temp">${weather.temp}°</div><div class="w-info"><b>${esc(weather.city || '')}</b>${name}<br>H:${weather.hi}°  L:${weather.lo}°</div></div>`;
+  function buildSystem(el) {
+    el.classList.add('sysg');
+    el.innerHTML = `<div class="gauge"><svg viewBox="0 0 120 120"></svg><div class="g-mid"><b></b><span>CPU</span></div></div>`;
+    fillSystem();
+  }
+  function fillSystem() {
+    for (const g of document.querySelectorAll('.sysg')) {
+      g.querySelector('svg').innerHTML = ring(52, sys.mem, 'mem') + ring(40, Math.max(0.02, sys.cpu), 'cpu');
+      g.querySelector('b').textContent = Math.round(sys.cpu * 100) + '%';
+      g.title = `Processor ${Math.round(sys.cpu * 100)}% · Memory ${Math.round(sys.mem * 100)}%`;
+    }
+  }
+  needle.onSys?.((v) => { sys = v; if (mode === 'open') fillSystem(); });
+
+  // calendar
+  function buildCalendar(el, wide) {
+    el.classList.add('cal');
+    const now = new Date(), start = new Date(now); start.setDate(now.getDate() - now.getDay());
+    const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
+    const wk = days.map((d) => `<div class="cd${d.toDateString() === now.toDateString() ? ' today' : ''}"><span>${d.toLocaleDateString([], { weekday: 'narrow' })}</span><b>${d.getDate()}</b></div>`).join('');
+    el.innerHTML = `<div class="c-month">${now.toLocaleDateString([], { month: 'short' })}</div><div class="c-week">${wk}</div><button class="c-link">Show my calendar</button>`;
+    el.querySelector('.c-link').onclick = (e) => { e.stopPropagation(); needle.openCalendar?.(); };
   }
 
-  // timer
+  // weather (Open-Meteo, no key)
+  let weather = null, weatherAt = 0, weatherPlace = null;
+  const WCODE = (c, night) => c <= 1 ? [night ? 'moon' : 'sun', 'Clear'] : c <= 3 ? ['cloud', 'Partly Cloudy'] : c <= 48 ? ['cloud', 'Fog'] : c <= 67 || (c >= 80 && c <= 82) ? ['rain', 'Rain'] : c <= 77 || c === 85 || c === 86 ? ['cloud', 'Snow'] : ['rain', 'Storms'];
+  async function loadWeather() {
+    const place = (S.island.place || '').trim();
+    if (weather && place === weatherPlace && Date.now() - weatherAt < 15 * 60e3) return fillWeather();
+    try {
+      let lat, lon, city, cc;
+      if (place) {
+        const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(place)}`)).json();
+        const r = g.results?.[0]; if (!r) throw new Error('place not found');
+        lat = r.latitude; lon = r.longitude; city = r.name; cc = r.country_code;
+      } else {
+        const loc = await (await fetch('https://ipwho.is/')).json();
+        lat = loc.latitude; lon = loc.longitude; city = loc.city; cc = loc.country_code;
+      }
+      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2`)).json();
+      const fahr = ['US', 'LR', 'MM'].includes(cc);
+      const cv = (c) => Math.round(fahr ? c * 9 / 5 + 32 : c);
+      const nowIso = w.current.time.slice(0, 13);
+      let i0 = w.hourly.time.findIndex((t) => t.slice(0, 13) === nowIso); if (i0 < 0) i0 = 0;
+      const hours = [];
+      for (let k = 1; k <= 6; k++) { const i = i0 + k; if (i >= w.hourly.time.length) break; hours.push({ h: w.hourly.time[i].slice(11, 16), t: cv(w.hourly.temperature_2m[i]), code: w.hourly.weather_code[i], night: !w.hourly.is_day[i], rain: w.hourly.precipitation_probability[i] }); }
+      const rainAt = hours.find((x) => x.rain >= 40);
+      weather = { city, temp: cv(w.current.temperature_2m), code: w.current.weather_code, night: !w.current.is_day, hi: cv(w.daily.temperature_2m_max[0]), lo: cv(w.daily.temperature_2m_min[0]), hours, rain: rainAt ? `Rain around ${rainAt.h}` : 'No rain soon' };
+      weatherAt = Date.now(); weatherPlace = place;
+    } catch { weather = null; weatherPlace = null; }
+    fillWeather();
+  }
+  function buildWeather(el, wide) { el.classList.add('wx'); if (wide) el.classList.add('wide'); el.innerHTML = '<div class="empty">Loading weather…</div>'; fillWeather(); }
+  function fillWeather() {
+    for (const el of $('pages').querySelectorAll('.wx')) {
+      if (!weather) { el.innerHTML = '<div class="empty">Weather is on its way…</div>'; continue; }
+      const [ic] = WCODE(weather.code, weather.night);
+      const hrs = weather.hours.map((x) => `<div class="wh"><span>${x.h}</span>${icon(WCODE(x.code, x.night)[0])}<b>${x.t}°</b></div>`).join('');
+      el.innerHTML = `<div class="w-now"><div class="w-ic">${icon(ic)}</div><div class="w-temp">${weather.temp}°</div><div class="w-info"><b>${esc(weather.rain)}</b>${esc(weather.city || '')} · H:${weather.hi}° L:${weather.lo}°</div></div><div class="w-hours">${hrs}</div>`;
+    }
+  }
+
+  // timer: three number wheels (hours, minutes, seconds); scroll a wheel to set it
   const timer = { running: false, end: 0, left: 300 };
   function buildTimer(el) {
-    el.innerHTML = `<div class="t"><div class="t-digits"></div>
-      <div class="t-row">${[1, 5, 10, 25].map((m) => `<button class="pill" data-m="${m}">${m} min</button>`).join('')}</div>
-      <div class="t-row"><button class="pill orange go"></button><button class="pill reset">Reset</button></div></div>`;
-    el.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { timer.left = b.dataset.m * 60; timer.running = true; timer.end = Date.now() + timer.left * 1000; fillTimer(); });
-    el.querySelector('.go').onclick = () => {
+    el.classList.add('tm');
+    el.innerHTML = `<div class="wheels">${['h', 'm', 's'].map((u) => `<div class="wheel" data-u="${u}"><i class="pv"></i><b></b><i class="nx"></i></div>`).join('<span class="colon">:</span>')}</div>
+      <div class="t-side"><button class="go" title="Start"></button><div class="t-pre">${[1, 5, 10, 25].map((m) => `<button class="pre" data-m="${m}">${m}m</button>`).join('')}</div></div>`;
+    el.querySelectorAll('.wheel').forEach((w) => w.addEventListener('wheel', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (timer.running) return;
+      const step = e.deltaY > 0 ? -1 : 1, u = w.dataset.u;
+      let h = Math.floor(timer.left / 3600), m = Math.floor(timer.left / 60) % 60, s2 = Math.floor(timer.left) % 60;
+      if (u === 'h') h = (h + step + 24) % 24; if (u === 'm') m = (m + step + 60) % 60; if (u === 's') s2 = (s2 + step + 60) % 60;
+      timer.left = h * 3600 + m * 60 + s2; fillTimer();
+    }, { passive: false }));
+    el.querySelectorAll('.pre').forEach((b) => b.onclick = (e) => { e.stopPropagation(); timer.left = b.dataset.m * 60; timer.running = true; timer.end = Date.now() + timer.left * 1000; fillTimer(); });
+    el.querySelector('.go').onclick = (e) => {
+      e.stopPropagation();
       if (timer.running) { timer.left = Math.max(0, (timer.end - Date.now()) / 1000); timer.running = false; }
-      else { timer.running = true; timer.end = Date.now() + timer.left * 1000; }
+      else if (timer.left > 0) { timer.running = true; timer.end = Date.now() + timer.left * 1000; }
       fillTimer();
     };
-    el.querySelector('.reset').onclick = () => { timer.running = false; timer.left = 300; fillTimer(); };
     fillTimer();
   }
   function timerLeft() { return timer.running ? Math.max(0, (timer.end - Date.now()) / 1000) : timer.left; }
+  const two = (n) => String(n).padStart(2, '0');
   function fillTimer() {
-    const el = $('pages').querySelector('.page.timer');
-    if (el) { el.querySelector('.t-digits').textContent = N.fmt(Math.ceil(timerLeft())); el.querySelector('.go').textContent = timer.running ? 'Pause' : 'Start'; }
+    const left = Math.ceil(timerLeft());
+    const parts = { h: Math.floor(left / 3600), m: Math.floor(left / 60) % 60, s: left % 60 }, mod = { h: 24, m: 60, s: 60 };
+    for (const el of $('pages').querySelectorAll('.tm')) {
+      el.classList.toggle('running', timer.running);
+      el.querySelectorAll('.wheel').forEach((w) => {
+        const u = w.dataset.u, v = parts[u];
+        w.querySelector('b').textContent = two(v);
+        w.querySelector('.pv').textContent = two((v - 1 + mod[u]) % mod[u]);
+        w.querySelector('.nx').textContent = two((v + 1) % mod[u]);
+      });
+      el.querySelector('.go').innerHTML = icon(timer.running ? 'pause' : 'play');
+    }
     $('cTimer').classList.toggle('on', timer.running);
-    $('cTimer').textContent = N.fmt(Math.ceil(timerLeft()));
+    $('cTimer').textContent = N.fmt(left);
     updateCompact();
   }
   setInterval(() => {
@@ -368,18 +478,21 @@
   });
 
   // ------------------------------------------------------------------ wiring
-  needle.onSettings((s) => { const prevPages = pageList().join(); S = s; apply(); updateCompact(); if (mode === 'open') { if (pageList().join() !== prevPages) renderPages(); else fillPlayer(); } settle(); });
+  needle.onSettings((s) => { const prevPages = pageList().join() + S.island.wide + S.island.cpu + panels().join(); S = s; apply(); updateCompact(); if (mode === 'open') { if (pageList().join() + S.island.wide + S.island.cpu + panels().join() !== prevPages) renderPages(); else fillPlayer(); } settle(); });
   needle.onMedia((m) => {
     const newTrack = m.title !== media.title || m.art !== media.art;
     const wasPlaying = media.playing;
     media = m;
     if (newTrack) updateColors();
     updateCompact();
-    if (mode === 'open') { const el = $('pages').querySelector('.page.player'); if (el && (!!el.querySelector('.p-art')) !== !!m.title) renderPages(); else fillPlayer(); }
+    if (mode === 'open') { const el = $('pages').querySelector('.pl'); if (el && (!!el.querySelector('.p-art')) !== !!m.title) renderPages(); else fillPlayer(); }
     settle();
     if (newTrack && m.title && mode === 'compact' && wasPlaying !== undefined) { island.classList.add('bump'); setTimeout(() => island.classList.remove('bump'), 460); }
   });
   needle.onLyrics((l) => { lyr = l; });
+  needle.onFullscreen?.((f) => { awayFull = f && S.island.awayFullscreen; apply(); });
+  // tell Needle the album's colour (the taskbar can be tinted with it)
+  const sendColor = () => needle.albumColor?.(colors.vibrant);
 
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
