@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <link rel="stylesheet" href="lyrics-view.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; user-select: none; cursor: default;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    button { font: inherit; color: inherit; border: 0; background: none; padding: 0; }
+    .ic { width: 18px; height: 18px; display: block; }
+    #lv { position: fixed; inset: 0; animation: fadein .8s ease both; }
+    @keyframes fadein { from { opacity: 0; transform: scale(1.02); } }
+    body.idle { cursor: none; }
+    .chrome { transition: opacity .5s, transform .6s cubic-bezier(.22,.9,.24,1); }
+    body.idle .chrome { opacity: 0; pointer-events: none; }
+    .close { position: fixed; top: 22px; right: 22px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.12); backdrop-filter: blur(20px); transition: background .2s, transform .3s cubic-bezier(.34,1.5,.5,1); z-index: 5; }
+    .close:hover { background: rgba(255,255,255,.22); } .close:active { transform: scale(.88); }
+    .bar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 10px 18px 10px 10px; border-radius: 18px;
+      background: rgba(30,30,32,.45); backdrop-filter: blur(30px) saturate(1.6); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.15), 0 10px 40px rgba(0,0,0,.35); z-index: 5; min-width: 360px; }
+    body.idle .bar { transform: translate(-50%, 20px); }
+    .bar .art { width: 46px; height: 46px; border-radius: 9px; background: #222 center/cover; flex: none; }
+    .bar .meta { flex: 1; min-width: 0; }
+    .bar .meta b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar .meta span { display: block; font-size: 12px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar .prog { height: 4px; border-radius: 3px; background: rgba(255,255,255,.2); margin-top: 6px; overflow: hidden; }
+    .bar .prog i { display: block; height: 100%; background: #fff; }
+    .ctl { display: flex; gap: 18px; align-items: center; }
+    .ctl button { padding: 6px; border-radius: 50%; transition: background .2s, transform .3s cubic-bezier(.34,1.5,.5,1); }
+    .ctl button:hover { background: rgba(255,255,255,.12); } .ctl button:active { transform: scale(.82); }
+    .ctl .play .ic { width: 24px; height: 24px; }
+
+    /* away / lock mode */
+    .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 9vh; gap: 2.4vh; z-index: 3; transition: opacity .6s, filter .6s, transform .7s cubic-bezier(.22,.9,.24,1); }
+    .lock.gone { opacity: 0; filter: blur(12px); transform: scale(.96); pointer-events: none; }
+    .clock { position: absolute; top: 7vh; left: 0; right: 0; text-align: center; }
+    .clock .date { font-size: clamp(14px, 1.8vw, 24px); font-weight: 600; opacity: .8; }
+    .clock .time { font-size: clamp(60px, 9vw, 140px); font-weight: 700; letter-spacing: -.02em; line-height: 1; margin-top: .1em; text-shadow: 0 4px 30px rgba(0,0,0,.25); }
+    .cover { width: min(34vh, 380px); height: min(34vh, 380px); border-radius: 18px; background: #222 center/cover; box-shadow: 0 30px 80px rgba(0,0,0,.55); transition: transform .6s cubic-bezier(.34,1.4,.5,1); cursor: pointer; }
+    .cover.paused { transform: scale(.9); }
+    .cover:active { transform: scale(.96); }
+    .lock .t { font-size: clamp(18px, 2vw, 28px); font-weight: 700; text-align: center; max-width: 70vw; }
+    .lock .a { font-size: clamp(14px, 1.4vw, 20px); opacity: .65; margin-top: -1.6vh; }
+    .lock .prog { width: min(46vh, 460px); display: flex; align-items: center; gap: 10px; font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
+    .lock .prog .track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden; }
+    .lock .prog .track i { display: block; height: 100%; background: #fff; }
+    .lock .ctl { gap: 40px; } .lock .ctl .ic { width: 26px; height: 26px; } .lock .ctl .play .ic { width: 36px; height: 36px; }
+    .hint { position: fixed; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 12px; opacity: .45; z-index: 3; }
+    body.lockmode #lv .lv-stage, body.lockmode #lv .lv-meta, body.lockmode #lv .lv-sky { opacity: 0; transition: opacity .6s; }
+    body.lockmode .bar { display: none; }
+    #lv .lv-meta { transition: opacity .5s; } body:not(.idle):not(.lockmode) #lv .lv-meta { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div id="lv" class="lv-full"></div>
+  <div class="lock gone" id="lock">
+    <div class="clock" id="clock"><div class="date"></div><div class="time"></div></div>
+    <div class="cover" id="cover" title="Click twice for lyrics"></div>
+    <div class="t" id="lt"></div><div class="a" id="la"></div>
+    <div class="prog" id="lprog"><span class="t1"></span><div class="track"><i></i></div><span class="t2"></span></div>
+    <div class="ctl" id="lctl"><button class="prev"></button><button class="play"></button><button class="next"></button></div>
+  </div>
+  <div class="hint chrome" id="hint"></div>
+  <button class="close chrome" id="close"></button>
+  <div class="bar chrome" id="bar">
+    <div class="art"></div>
+    <div class="meta"><b></b><span></span><div class="prog"><i></i></div></div>
+    <div class="ctl"><button class="prev"></button><button class="play"></button><button class="next"></button></div>
+  </div>
+  <script src="defaults.js"></script>
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script src="lyrics-view.js"></script>
+  <script src="lyrics.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <link rel="stylesheet" href="lyrics-view.css">
+  <style>
+    :root { --spring: cubic-bezier(.34,1.4,.5,1); }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; color: #fff; user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    button { font: inherit; color: inherit; border: 0; background: none; padding: 0; -webkit-app-region: no-drag; }
+    .ic { width: 18px; height: 18px; display: block; }
+    .w { position: absolute; inset: 0; -webkit-app-region: drag; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+    .obj { position: relative; width: 240px; height: 240px; transition: transform .6s var(--spring); }
+    .meta { text-align: center; text-shadow: 0 1px 8px rgba(0,0,0,.6); max-width: 300px; transition: opacity .4s; }
+    .meta b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta span { font-size: 12.5px; opacity: .8; }
+    .ctl { position: absolute; bottom: 74px; left: 50%; transform: translate(-50%, 8px); display: flex; gap: 14px; padding: 8px 14px; border-radius: 16px; background: rgba(20,20,22,.55); backdrop-filter: blur(20px); opacity: 0; transition: opacity .3s, transform .45s var(--spring); }
+    body:hover .ctl { opacity: 1; transform: translate(-50%, 0); }
+    .ctl button { padding: 4px; border-radius: 50%; transition: transform .3s var(--spring); } .ctl button:active { transform: scale(.8); }
+    .cover { position: absolute; inset: 0; border-radius: 10px; background: #222 center/cover; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+    .disc { position: absolute; border-radius: 50%; background: repeating-radial-gradient(circle, #0d0d0d 0 1.5px, #1c1c1c 1.5px 3px); box-shadow: 0 10px 30px rgba(0,0,0,.5); animation: spin 5s linear infinite; animation-play-state: paused; }
+    .disc::after { content: ""; position: absolute; inset: 33%; border-radius: 50%; background: var(--art) center/cover; box-shadow: 0 0 0 2px #0a0a0a; }
+    .disc::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 30deg, transparent, rgba(255,255,255,.08), transparent 30%, rgba(255,255,255,.06), transparent 60%); }
+    body.playing .disc { animation-play-state: running; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    /* turntable */
+    .tt .plinth { position: absolute; inset: 0; border-radius: 16px; background: linear-gradient(145deg, #2a2a2d, #141416); box-shadow: 0 20px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); }
+    .tt .disc { inset: 16px 40px 40px 16px; }
+    .tt .arm { position: absolute; right: 18px; top: 18px; width: 8px; height: 150px; transform-origin: 4px 4px; transform: rotate(8deg); transition: transform 1.2s var(--spring); }
+    .tt .arm::before { content: ""; position: absolute; left: 2px; top: 0; width: 4px; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #ccc, #888); }
+    .tt .arm::after { content: ""; position: absolute; left: -3px; bottom: -6px; width: 14px; height: 20px; border-radius: 3px; background: #ddd; }
+    .tt .pivot { position: absolute; right: 12px; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(#eee, #777); }
+    body.playing .tt .arm { transform: rotate(28deg); }
+    /* sleeve */
+    .sl .disc { inset: 10px -20px 10px 60px; transition: transform .8s var(--spring); }
+    body.playing .sl .disc { transform: translateX(40px); }
+    .sl .cover { right: 30px; inset: 0 30px 0 0; z-index: 1; }
+    /* aura */
+    .au .halo { position: absolute; inset: 10px; border-radius: 30px; background: var(--c1); filter: blur(40px); opacity: .85; transform: scale(var(--b, 1)); transition: transform .12s ease-out, background 1s; }
+    .au .cover { border-radius: 16px; }
+    /* live */
+    .lvw .cover { overflow: hidden; }
+    .lvw .eq { position: absolute; left: 0; right: 0; bottom: 0; height: 60px; display: flex; align-items: flex-end; gap: 3px; padding: 0 12px 10px; background: linear-gradient(transparent, rgba(0,0,0,.6)); border-radius: 0 0 10px 10px; }
+    .lvw .eq i { flex: 1; height: 100%; border-radius: 2px; background: rgba(255,255,255,.85); transform-origin: bottom; transform: scaleY(.2); }
+    /* lyrics */
+    .ly { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+    .ly .lv { position: absolute; inset: 0; }
+  </style>
+</head>
+<body>
+  <div class="w" id="w">
+    <div class="obj" id="obj"></div>
+    <div class="meta"><b id="t"></b><span id="a"></span></div>
+  </div>
+  <div class="ctl"><button id="prev"></button><button id="play"></button><button id="next"></button></div>
+  <script src="defaults.js"></script>
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script src="lyrics-view.js"></script>
+  <script src="desktop.js"></script>
+</body>
+</html>

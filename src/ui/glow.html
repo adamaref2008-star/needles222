@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: mediastream:">
+  <style>
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    .g { position: absolute; inset: 0; opacity: 0; will-change: opacity, transform; pointer-events: none; }
+    .g.rim { border-radius: var(--rad, 10px); }
+    .side { position: absolute; top: 0; bottom: 0; width: var(--w); }
+    .side.l { left: 0; } .side.r { right: 0; }
+  </style>
+</head>
+<body>
+  <div class="g" id="glow"></div>
+  <script src="defaults.js"></script>
+  <script src="common.js"></script>
+  <script src="glow.js"></script>
+</body>
+</html>

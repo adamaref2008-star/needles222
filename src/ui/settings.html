@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src https:; media-src 'self' data: blob: mediastream:">
+  <title>Needle</title>
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="lyrics-view.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="drag titlebar"></div>
+      <label class="search">
+        <span class="search-ic"></span>
+        <input id="search" type="text" placeholder="Search" spellcheck="false" autocomplete="off">
+      </label>
+      <nav id="nav">
+        <div class="nav-pill" id="navPill"></div>
+      </nav>
+    </aside>
+    <main class="content">
+      <div class="drag content-drag"></div>
+      <div class="page-host" id="host"></div>
+    </main>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="defaults.js"></script>
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script src="lyrics-view.js"></script>
+  <script src="sounds.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

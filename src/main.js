@@ -1,0 +1,574 @@
+// Needle — main process
+const {
+  app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, net,
+  powerMonitor, powerSaveBlocker, session, desktopCapturer, shell, nativeTheme,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
+const { Store } = require('./store');
+
+const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
+const UI = (f) => path.join(__dirname, 'ui', f);
+const ASSET = (f) => path.join(__dirname, '..', 'assets', f).replace('app.asar', 'app.asar.unpacked');
+
+// Face detection (Shape Detection API) + loopback audio on macOS
+app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+if (IS_MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+let store;
+const wins = {};          // settings, island, glow, lyrics, desktop, lock, face
+let tray = null;
+let media = emptyMedia();
+let lyrics = { key: '', synced: null, plain: null, loading: false };
+let blockerId = null;
+
+function emptyMedia() {
+  return { title: '', artist: '', album: '', app: '', playing: false, position: 0, duration: 0, art: null, at: Date.now(), volume: null, muted: false };
+}
+
+// ---------------------------------------------------------------- broadcast
+function broadcast(channel, payload) {
+  for (const w of Object.values(wins)) if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
+}
+const publicMedia = () => ({ ...media });
+
+// ---------------------------------------------------------------- windows
+function winTransparentBase(extra = {}) {
+  return {
+    show: false, frame: false, transparent: true, resizable: false, hasShadow: false,
+    skipTaskbar: true, focusable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+    ...extra,
+  };
+}
+
+function createSettings() {
+  if (wins.settings && !wins.settings.isDestroyed()) { wins.settings.show(); wins.settings.focus(); return; }
+  const opts = {
+    width: 860, height: 640, minWidth: 720, minHeight: 500, show: false,
+    title: 'Needle',
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  };
+  let material = 'none';
+  if (IS_MAC) {
+    Object.assign(opts, {
+      titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 },
+      vibrancy: 'under-window', visualEffectState: 'active', transparent: true, backgroundColor: '#00000000',
+    });
+    material = 'vibrancy';
+  } else if (IS_WIN) {
+    const build = parseInt(os.release().split('.')[2] || '0', 10);
+    Object.assign(opts, {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ffffff' : '#222222', height: 40 },
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f1d22' : '#efedf1',
+    });
+    if (build >= 22621) { opts.backgroundMaterial = 'acrylic'; material = 'acrylic'; }
+    opts.icon = ASSET('icon.png');
+  } else {
+    opts.backgroundColor = '#efedf1';
+  }
+  const w = new BrowserWindow(opts);
+  wins.settings = w;
+  w.loadFile(UI('settings.html'), { query: { platform: process.platform, material } });
+  w.once('ready-to-show', () => w.show());
+  w.on('closed', () => { wins.settings = null; if (IS_MAC && store.get().general.hideDock) app.dock?.hide(); });
+  if (IS_MAC) app.dock?.show();
+  nativeTheme.on('updated', () => {
+    if (IS_WIN && !w.isDestroyed()) w.setTitleBarOverlay?.({ symbolColor: nativeTheme.shouldUseDarkColors ? '#ffffff' : '#222222' });
+  });
+}
+
+function primaryInfo() {
+  const d = screen.getPrimaryDisplay();
+  const menuBar = d.workArea.y - d.bounds.y;
+  // Notched MacBooks report a taller menu bar (~37-44pt) than classic ones (24-25pt)
+  const hasNotch = IS_MAC && menuBar >= 32;
+  return { d, hasNotch, menuBar };
+}
+
+const ISLAND_W = 760, ISLAND_H = 420;
+function createIsland() {
+  const { d } = primaryInfo();
+  const w = new BrowserWindow(winTransparentBase({
+    width: ISLAND_W, height: ISLAND_H,
+    x: Math.round(d.bounds.x + d.bounds.width / 2 - ISLAND_W / 2), y: d.bounds.y,
+    alwaysOnTop: true, ...(IS_MAC ? { type: 'panel' } : {}),
+    enableLargerThanScreen: true, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+  }));
+  wins.island = w;
+  w.setAlwaysOnTop(true, 'screen-saver');
+  if (IS_MAC) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  w.setIgnoreMouseEvents(true, { forward: true });
+  w.loadFile(UI('island.html'), { query: { platform: process.platform, notch: String(primaryInfo().hasNotch) } });
+  w.once('ready-to-show', () => { w.showInactive(); });
+  w.on('closed', () => { wins.island = null; });
+}
+
+function placeIsland() {
+  const w = wins.island; if (!w || w.isDestroyed()) return;
+  const { d } = primaryInfo();
+  w.setBounds({ x: Math.round(d.bounds.x + d.bounds.width / 2 - ISLAND_W / 2), y: d.bounds.y, width: ISLAND_W, height: ISLAND_H });
+}
+
+function fullscreenOverlay(file, query = {}, extra = {}) {
+  const { d } = primaryInfo();
+  const w = new BrowserWindow(winTransparentBase({
+    x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+    enableLargerThanScreen: true, alwaysOnTop: true, ...(IS_MAC ? { type: 'panel' } : {}), ...extra,
+  }));
+  w.loadFile(UI(file), { query: { platform: process.platform, ...query } });
+  return w;
+}
+
+function syncGlow() {
+  const s = store.get().beatGlow;
+  if (s.enabled && !wins.glow) {
+    const w = fullscreenOverlay('glow.html');
+    wins.glow = w;
+    w.setAlwaysOnTop(true, 'screen-saver');
+    if (IS_MAC) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    w.setIgnoreMouseEvents(true);
+    w.once('ready-to-show', () => w.showInactive());
+    // getDisplayMedia needs a user gesture; run the starter as one
+    w.webContents.once('did-finish-load', () => w.webContents.executeJavaScript('window.startNeedleAudio && window.startNeedleAudio()', true).catch(() => {}));
+    w.on('closed', () => { wins.glow = null; });
+  } else if (!s.enabled && wins.glow) {
+    wins.glow.destroy(); wins.glow = null;
+  }
+}
+
+function syncDesktop() {
+  const s = store.get().desktop;
+  if (s.enabled && !wins.desktop) {
+    const { d } = primaryInfo();
+    const W = 340, H = 400;
+    const x = s.x ?? d.workArea.x + d.workArea.width - W - 40;
+    const y = s.y ?? d.workArea.y + 60;
+    const w = new BrowserWindow(winTransparentBase({ width: W, height: H, x, y, focusable: true, movable: true }));
+    wins.desktop = w;
+    w.setAlwaysOnTop(false);
+    if (IS_MAC) w.setVisibleOnAllWorkspaces(true);
+    w.loadFile(UI('desktop.html'), { query: { platform: process.platform } });
+    w.once('ready-to-show', () => w.showInactive());
+    w.on('moved', () => { const [nx, ny] = w.getPosition(); store.set('desktop.x', nx); store.set('desktop.y', ny); });
+    w.on('closed', () => { wins.desktop = null; });
+  } else if (!s.enabled && wins.desktop) {
+    wins.desktop.destroy(); wins.desktop = null;
+  }
+}
+
+function openLyrics(mode = 'lyrics') {
+  const key = mode === 'lock' ? 'lock' : 'lyrics';
+  if (wins[key] && !wins[key].isDestroyed()) { wins[key].show(); wins[key].focus(); return; }
+  const onDesktop = mode === 'lyrics' && store.get().lyrics.onDesktop;
+  const w = fullscreenOverlay('lyrics.html', { mode }, {
+    transparent: false, backgroundColor: '#000000', focusable: true, skipTaskbar: mode === 'lock',
+    alwaysOnTop: !onDesktop, ...(onDesktop ? { type: undefined } : {}),
+  });
+  wins[key] = w;
+  if (!onDesktop) w.setAlwaysOnTop(true, mode === 'lock' ? 'screen-saver' : 'floating');
+  w.once('ready-to-show', () => { w.show(); w.focus(); });
+  w.on('closed', () => { wins[key] = null; updateScreenBlocker(); if (key === 'lock') wins.glow?.showInactive(); });
+  if (key === 'lock' && !store.get().beatGlow.onLock) wins.glow?.hide();
+  updateScreenBlocker();
+}
+
+function updateScreenBlocker() {
+  const want = (wins.lyrics || wins.lock) && store.get().lyrics.keepScreenOn;
+  if (want && blockerId === null) blockerId = powerSaveBlocker.start('prevent-display-sleep');
+  if (!want && blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
+}
+
+function syncFace() {
+  const s = store.get().faceUnlock;
+  if (s.enabled && !wins.face) {
+    const w = new BrowserWindow({ show: false, width: 320, height: 240, webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+    wins.face = w;
+    w.loadFile(UI('face.html'));
+    w.on('closed', () => { wins.face = null; });
+  } else if (!s.enabled && wins.face) { wins.face.destroy(); wins.face = null; }
+}
+
+// ---------------------------------------------------------------- tray
+function syncTray() {
+  const want = store.get().general.tray;
+  if (want && !tray) {
+    let img = nativeImage.createFromPath(ASSET(IS_MAC ? 'trayTemplate.png' : 'tray.png'));
+    if (IS_MAC) img.setTemplateImage(true);
+    tray = new Tray(img);
+    tray.setToolTip('Needle');
+    const menu = () => Menu.buildFromTemplate([
+      { label: media.title ? `${media.title} — ${media.artist}` : 'Nothing playing', enabled: false },
+      { type: 'separator' },
+      { label: media.playing ? 'Pause' : 'Play', click: () => mediaCommand('toggle') },
+      { label: 'Next', click: () => mediaCommand('next') },
+      { label: 'Previous', click: () => mediaCommand('prev') },
+      { type: 'separator' },
+      { label: 'Open Lyrics', click: () => openLyrics('lyrics') },
+      { label: 'Show Island', type: 'checkbox', checked: store.get().island.enabled, click: (i) => setSetting('island.enabled', i.checked) },
+      { label: 'Settings…', click: createSettings },
+      { type: 'separator' },
+      { label: 'Quit Needle', role: 'quit' },
+    ]);
+    tray.on('click', () => { if (IS_WIN) createSettings(); else tray.popUpContextMenu(menu()); });
+    tray.on('right-click', () => tray.popUpContextMenu(menu()));
+  } else if (!want && tray) { tray.destroy(); tray = null; }
+}
+
+// ---------------------------------------------------------------- settings
+function setSetting(key, value) {
+  store.set(key, value);
+  const root = key.split('.')[0];
+  broadcast('settings', store.get());
+  if (root === 'beatGlow') syncGlow();
+  if (root === 'desktop') syncDesktop();
+  if (root === 'faceUnlock') syncFace();
+  if (root === 'keys') syncKeys();
+  if (root === 'lyrics') updateScreenBlocker();
+  if (root === 'wallpapers') syncWallpaper(true);
+  if (key === 'general.tray') syncTray();
+  if (key === 'general.launchAtLogin') app.setLoginItemSettings({ openAtLogin: !!value, openAsHidden: true });
+  if (key === 'general.appearance') nativeTheme.themeSource = value;
+  if (key === 'general.hideDock' && IS_MAC) value && !wins.settings ? app.dock?.hide() : app.dock?.show();
+}
+
+// ---------------------------------------------------------------- media
+let winProc = null;
+let macTimer = null;
+let lastArtKey = '';
+
+function trackKey(m) { return `${m.title}|${m.artist}`; }
+
+function applyMedia(raw) {
+  const prevKey = trackKey(media);
+  const prevVol = media.volume;
+  const next = { ...media, volume: raw.volume ?? media.volume, muted: raw.muted ?? media.muted };
+  if (raw.title) {
+    Object.assign(next, {
+      title: raw.title || '', artist: raw.artist || '', album: raw.album || '', app: raw.app || '',
+      playing: !!raw.playing, position: Number(raw.position) || 0, duration: Number(raw.duration) || 0, at: Date.now(),
+    });
+    if ('art' in raw) next.art = raw.art || null;
+  } else {
+    Object.assign(next, { title: '', artist: '', album: '', app: '', playing: false, art: null, position: 0, duration: 0 });
+  }
+  media = next;
+  const key = trackKey(media);
+  if (key !== prevKey) { onTrackChange(); }
+  broadcast('media', publicMedia());
+  if (prevVol != null && media.volume != null && Math.abs(prevVol - media.volume) > 0.004) {
+    broadcast('moment', { type: 'volume', value: media.volume, muted: media.muted });
+  }
+}
+
+function startWindowsMedia() {
+  const script = path.join(__dirname, 'media', 'win-media.ps1').replace('app.asar', 'app.asar.unpacked');
+  winProc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
+  let buf = '';
+  winProc.stdout.setEncoding('utf8');
+  winProc.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('{')) continue;
+      try {
+        const j = JSON.parse(line);
+        if (!j.newTrack) delete j.art; // art is only sent on track change
+        if (j.title && !store.get().island.videos && /chrome|edge|firefox|brave|opera/i.test(j.app || '')) { delete j.title; }
+        applyMedia(j);
+      } catch {}
+    }
+  });
+  winProc.on('exit', () => { winProc = null; if (!app.isQuitting) setTimeout(startWindowsMedia, 3000); });
+}
+
+const MAC_JXA = `
+ObjC.import('AppKit');
+function run() {
+  const out = { ok: true };
+  try { const c = Application.currentApplication(); c.includeStandardAdditions = true; const v = c.getVolumeSettings(); out.volume = v.outputVolume / 100; out.muted = v.outputMuted; } catch (e) {}
+  const ids = ObjC.deepUnwrap($.NSWorkspace.sharedWorkspace.runningApplications.valueForKey('bundleIdentifier')) || [];
+  const read = (id, name, ms) => {
+    if (ids.indexOf(id) < 0) return null;
+    try {
+      const a = Application(id); const st = a.playerState();
+      if (st === 'stopped') return null;
+      const t = a.currentTrack();
+      const r = { title: t.name(), artist: t.artist(), album: t.album(), playing: st === 'playing', position: a.playerPosition(), app: name, duration: ms ? t.duration() / 1000 : t.duration() };
+      if (ms) { try { r.artUrl = t.artworkUrl(); } catch (e) {} }
+      return r;
+    } catch (e) { return null; }
+  };
+  const list = [read('com.spotify.client', 'Spotify', true), read('com.apple.Music', 'Music', false)].filter(Boolean);
+  const pick = list.find(x => x.playing) || list[0];
+  if (pick) Object.assign(out, pick);
+  return JSON.stringify(out);
+}`;
+
+let macCurrentApp = 'Music';
+function startMacMedia() {
+  const poll = () => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', MAC_JXA], { timeout: 4000 }, async (err, stdout) => {
+      macTimer = setTimeout(poll, 800);
+      if (err) return;
+      try {
+        const j = JSON.parse(stdout.trim());
+        if (j.app) macCurrentApp = j.app;
+        const key = `${j.title}|${j.artist}`;
+        if (j.title && key !== lastArtKey) {
+          lastArtKey = key;
+          j.art = null;
+          applyMedia(j);
+          const art = j.artUrl ? await fetchDataUrl(j.artUrl) : await itunesArt(j.artist, j.title);
+          if (trackKey(media) === key && art) { media.art = art; broadcast('media', publicMedia()); onArtReady(); }
+          return;
+        }
+        applyMedia(j);
+      } catch {}
+    });
+  };
+  poll();
+}
+
+function mediaCommand(cmd, arg) {
+  if (IS_WIN && winProc) { winProc.stdin.write(arg != null ? `${cmd} ${arg}\n` : `${cmd}\n`); }
+  else if (IS_MAC) {
+    const id = macCurrentApp === 'Spotify' ? 'com.spotify.client' : 'com.apple.Music';
+    const js = {
+      toggle: `Application('${id}').playpause()`, next: `Application('${id}').nextTrack()`,
+      prev: `Application('${id}').previousTrack()`, seek: `Application('${id}').playerPosition = ${Number(arg) || 0}`,
+    }[cmd];
+    if (js) execFile('osascript', ['-l', 'JavaScript', '-e', js], () => {});
+  }
+  // optimistic UI
+  if (cmd === 'toggle') { media.position = currentPosition(); media.at = Date.now(); media.playing = !media.playing; broadcast('media', publicMedia()); }
+  if (cmd === 'seek') { media.position = Number(arg) || 0; media.at = Date.now(); broadcast('media', publicMedia()); }
+}
+function currentPosition() { return media.playing ? media.position + (Date.now() - media.at) / 1000 : media.position; }
+
+async function fetchDataUrl(url) {
+  try {
+    const r = await net.fetch(url);
+    if (!r.ok) return null;
+    const type = r.headers.get('content-type') || 'image/jpeg';
+    const b = Buffer.from(await r.arrayBuffer());
+    return `data:${type};base64,${b.toString('base64')}`;
+  } catch { return null; }
+}
+async function itunesArt(artist, title) {
+  try {
+    const q = encodeURIComponent(`${artist} ${title}`);
+    const r = await net.fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=1`);
+    const j = await r.json();
+    const u = j.results?.[0]?.artworkUrl100;
+    return u ? fetchDataUrl(u.replace('100x100bb', '600x600bb')) : null;
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- lyrics
+function parseLrc(lrc) {
+  const out = [];
+  for (const line of lrc.split(/\r?\n/)) {
+    const tags = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const text = line.replace(/\[[^\]]*\]/g, '').trim();
+    for (const t of tags) out.push({ t: Number(t[1]) * 60 + Number(t[2]), text });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+async function loadLyrics() {
+  const m = media; const key = trackKey(m);
+  lyrics = { key, synced: null, plain: null, loading: !!m.title };
+  broadcast('lyrics', lyrics);
+  if (!m.title) return;
+  const clean = (s) => (s || '').replace(/\s*[\(\[](feat|ft|with|official|lyrics?|video|audio|remaster)[^\)\]]*[\)\]]/gi, '').trim();
+  const title = clean(m.title), artist = clean(m.artist).split(/,|&| x /i)[0].trim();
+  const urls = [
+    `https://lrclib.net/api/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}${m.album ? `&album_name=${encodeURIComponent(m.album)}` : ''}${m.duration ? `&duration=${Math.round(m.duration)}` : ''}`,
+    `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`,
+    `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`,
+  ];
+  let found = null;
+  for (const u of urls) {
+    try {
+      const r = await net.fetch(u, { headers: { 'User-Agent': 'Needle/1.0' } });
+      if (!r.ok) continue;
+      let j = await r.json();
+      if (Array.isArray(j)) j = j.find((x) => x.syncedLyrics) || j[0];
+      if (j && (j.syncedLyrics || j.plainLyrics)) { found = j; break; }
+    } catch {}
+  }
+  if (trackKey(media) !== key) return;
+  lyrics = {
+    key, loading: false,
+    synced: found?.syncedLyrics ? parseLrc(found.syncedLyrics) : null,
+    plain: found?.plainLyrics || null,
+  };
+  broadcast('lyrics', lyrics);
+}
+
+// ---------------------------------------------------------------- wallpaper
+let originalWallpaper = null;
+let wallFlip = 0;
+function onTrackChange() { loadLyrics(); if (media.art) onArtReady(); }
+function onArtReady() { if (store.get().wallpapers.enabled) requestWallpaper(); }
+function requestWallpaper() {
+  if (!media.art || !wins.island) return;
+  const { d } = primaryInfo();
+  wins.island.webContents.send('render-wallpaper', {
+    width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor),
+    look: store.get().wallpapers.look, art: media.art, title: media.title, artist: media.artist,
+  });
+}
+async function getWallpaper() {
+  return new Promise((res) => {
+    if (IS_WIN) execFile('reg', ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'], (e, out) => res(e ? null : (out.match(/WallPaper\s+REG_SZ\s+(.+)/i)?.[1]?.trim() || null)));
+    else if (IS_MAC) execFile('osascript', ['-e', 'tell application "System Events" to get picture of desktop 1'], (e, out) => res(e ? null : out.trim()));
+    else res(null);
+  });
+}
+function setWallpaper(file) {
+  if (IS_WIN) {
+    const ps = `Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class W { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'; [W]::SystemParametersInfo(20, 0, '${file.replace(/'/g, "''")}', 3)`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true }, () => {});
+  } else if (IS_MAC) {
+    execFile('osascript', ['-e', `tell application "System Events" to tell every desktop to set picture to POSIX file "${file.replace(/"/g, '\\"')}"`], () => {});
+  }
+}
+async function syncWallpaper(changed) {
+  const s = store.get().wallpapers;
+  if (s.enabled) {
+    if (!originalWallpaper) originalWallpaper = await getWallpaper();
+    if (changed) requestWallpaper();
+  } else if (originalWallpaper && changed) {
+    setWallpaper(originalWallpaper); originalWallpaper = null;
+  }
+}
+
+// ---------------------------------------------------------------- keyboard sounds
+let uio = null; let uioRunning = false;
+function syncKeys() {
+  const s = store.get().keys;
+  try { uio ??= require('uiohook-napi'); } catch (e) { console.warn('keyboard hook unavailable', e.message); return; }
+  if (s.enabled && !uioRunning) {
+    uio.uIOhook.removeAllListeners('keydown');
+    uio.uIOhook.on('keydown', (e) => { if (wins.island) wins.island.webContents.send('key', { code: e.keycode }); });
+    try { uio.uIOhook.start(); uioRunning = true; } catch (e) { console.warn(e); }
+  } else if (!s.enabled && uioRunning) { uio.uIOhook.stop(); uioRunning = false; }
+}
+
+// ---------------------------------------------------------------- idle "lock screen"
+function idleWatch() {
+  setInterval(() => {
+    const s = store.get().lockScreen;
+    const idle = powerMonitor.getSystemIdleTime();
+    if (s.enabled && media.playing && idle >= s.idleMinutes * 60 && !wins.lock) openLyrics('lock');
+  }, 5000);
+}
+
+// ---------------------------------------------------------------- IPC
+function registerIpc() {
+  ipcMain.handle('get-state', () => ({ settings: store.get(), media: publicMedia(), lyrics, platform: process.platform, version: app.getVersion(), notch: primaryInfo().hasNotch }));
+  ipcMain.on('set', (_e, { key, value }) => setSetting(key, value));
+  ipcMain.on('reset', () => { store.reset(); broadcast('settings', store.get()); syncAll(); });
+  ipcMain.on('media', (_e, { cmd, arg }) => mediaCommand(cmd, arg));
+  ipcMain.on('open', (_e, what) => {
+    if (what === 'settings') createSettings();
+    if (what === 'lyrics') openLyrics('lyrics');
+    if (what === 'lock') openLyrics('lock');
+  });
+  ipcMain.on('close-self', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
+  ipcMain.on('island:mouse', (_e, inside) => {
+    const w = wins.island; if (!w) return;
+    if (inside) { w.setIgnoreMouseEvents(false); w.setFocusable(true); }
+    else { w.setIgnoreMouseEvents(true, { forward: true }); w.setFocusable(false); }
+  });
+  ipcMain.on('island:focus', () => { const w = wins.island; if (w) { w.setFocusable(true); w.focus(); } });
+  ipcMain.on('beat', (_e, levels) => { wins.island?.webContents.send('beat', levels); wins.desktop?.webContents.send('beat', levels); });
+  ipcMain.on('face', (_e, state) => {
+    broadcast('face', state);
+    const s = store.get().faceUnlock;
+    if (!s.pauseWhenAway) return;
+    if (state.away && media.playing) { mediaCommand('toggle'); facePaused = true; }
+    if (!state.away && facePaused && !media.playing) { mediaCommand('toggle'); facePaused = false; }
+  });
+  ipcMain.on('wallpaper-image', (_e, dataUrl) => {
+    const file = path.join(app.getPath('userData'), `needle-wallpaper-${wallFlip++ % 2}.png`);
+    fs.writeFile(file, Buffer.from(dataUrl.split(',')[1], 'base64'), (err) => { if (!err) setWallpaper(file); });
+  });
+  ipcMain.on('link', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+  ipcMain.on('desktop:drag', (e, { dx, dy }) => {
+    const w = BrowserWindow.fromWebContents(e.sender); if (!w) return;
+    const [x, y] = w.getPosition(); w.setPosition(x + dx, y + dy);
+  });
+}
+let facePaused = false;
+
+function syncAll() {
+  const s = store.get();
+  nativeTheme.themeSource = s.general.appearance;
+  syncGlow(); syncDesktop(); syncFace(); syncKeys(); syncTray(); syncWallpaper(false); updateScreenBlocker();
+}
+
+// ---------------------------------------------------------------- lifecycle
+if (process.env.NEEDLE_DEBUG) {
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('console-message', (_ev, level, msg, line, src) => { if (level >= 2) console.log(`[renderer ${path.basename(src || '')}:${line}] ${msg}`); });
+    wc.on('render-process-gone', (_ev, d) => console.log('[renderer gone]', d.reason));
+  });
+}
+
+app.whenReady().then(() => {
+  store = new Store(app.getPath('userData'));
+  if (IS_WIN) app.setAppUserModelId('app.needle.desktop');
+
+  // System-audio loopback for Beat Glow (Windows; macOS 13+ via ScreenCaptureKit)
+  session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
+    desktopCapturer.getSources({ types: ['screen'] }).then((src) => cb({ video: src[0], audio: 'loopback' })).catch(() => cb({}));
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'display-capture', 'notifications'].includes(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => ['media', 'display-capture', 'notifications'].includes(perm));
+
+  if (IS_MAC) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' }, { role: 'editMenu' },
+      { label: 'View', submenu: [{ label: 'Open Lyrics', accelerator: 'Cmd+L', click: () => openLyrics('lyrics') }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+      { role: 'windowMenu' },
+    ]));
+  } else Menu.setApplicationMenu(null);
+  registerIpc();
+  createIsland();
+  syncAll();
+  idleWatch();
+  if (IS_WIN) startWindowsMedia(); else if (IS_MAC) startMacMedia();
+  screen.on('display-metrics-changed', placeIsland);
+  screen.on('display-added', placeIsland);
+  screen.on('display-removed', placeIsland);
+  powerMonitor.on('on-ac', () => broadcast('moment', { type: 'charging', value: true }));
+  powerMonitor.on('on-battery', () => broadcast('moment', { type: 'charging', value: false }));
+  powerMonitor.on('lock-screen', () => { if (store.get().lyrics.openWhenLocked && media.playing) openLyrics('lock'); });
+
+  const hidden = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
+  if (!hidden) createSettings();
+  else if (IS_MAC && store.get().general.hideDock) app.dock?.hide();
+});
+
+app.on('second-instance', createSettings);
+app.on('activate', createSettings);
+app.on('window-all-closed', (e) => e?.preventDefault?.()); // keep running in the tray / menu bar
+app.on('before-quit', () => {
+  app.isQuitting = true;
+  store?.flush();
+  if (winProc) winProc.kill();
+  clearTimeout(macTimer);
+  if (uioRunning) try { uio.uIOhook.stop(); } catch {}
+  if (originalWallpaper && store?.get().wallpapers.restoreOnQuit) setWallpaper(originalWallpaper);
+});

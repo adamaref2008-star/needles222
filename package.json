@@ -1,0 +1,86 @@
+{
+  "name": "needle",
+  "version": "1.0.0",
+  "description": "Needle — a music island, lyrics, beat glow and more for your desktop",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64 --arm64",
+    "build:mac": "electron-builder --mac --x64 --arm64",
+    "build:all": "electron-builder --win --mac"
+  },
+  "author": "Needle",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
+  },
+  "productName": "Needle",
+  "build": {
+    "appId": "app.needle.desktop",
+    "productName": "Needle",
+    "copyright": "Needle",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "src/media/**",
+      "assets/**",
+      "node_modules/uiohook-napi/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis"
+        },
+        {
+          "target": "portable"
+        }
+      ],
+      "icon": "assets/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "Needle-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Needle-Portable-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip"
+        }
+      ],
+      "category": "public.app-category.music",
+      "icon": "assets/icon.png",
+      "darkModeSupport": true,
+      "artifactName": "Needle-${version}-mac-${arch}.${ext}",
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": false,
+        "NSAppleEventsUsageDescription": "Needle asks Spotify and Music what is playing so it can show it in the island.",
+        "NSCameraUsageDescription": "Needle uses the camera only to see whether you are in front of your Mac, to pause music when you leave.",
+        "NSMicrophoneUsageDescription": "Beat Glow listens to the sound your Mac plays to flash to the beat. Nothing is recorded.",
+        "NSAudioCaptureUsageDescription": "Beat Glow listens to the sound your Mac plays to flash to the beat. Nothing is recorded."
+      }
+    },
+    "npmRebuild": false,
+    "nodeGypRebuild": false
+  }
+}

@@ -1,0 +1,48 @@
+// Inline SVG icon set (24px grid, stroke icons; "f" = filled)
+(function () {
+  const s = (body, fill = false) => `<svg viewBox="0 0 24 24" class="ic" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'}>${body}</svg>`;
+  window.ICONS = {
+    search: s('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'),
+    music: s('<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+    island: s('<rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/>', true),
+    lock: s('<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7" fill="none" stroke="currentColor" stroke-width="2"/>', true),
+    desktop: s('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 3a9 9 0 0 1 9 9" opacity=".5"/>'),
+    lyrics: s('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5Z"/><path d="M8.5 7.5v3M11.5 7.5v3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>', true),
+    sound: s('<path d="M6 4v16M12 4v16M18 4v16"/><path d="M4 14h4M10 8h4M16 12h4" stroke-width="2.4"/>'),
+    beat: s('<path d="M3 12h1.5M6.5 8v8M10 4v16M13.5 7v10M17 9.5v5M20.5 11v2"/>'),
+    keys: s('<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.3 10h.01M12.6 10h.01M15.9 10h.01M7.5 14.2h9"/>'),
+    headphones: s('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.6"/>'),
+    wallpaper: s('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8.5 8.5"/>'),
+    face: s('<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0"/>'),
+    gear: s('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>'),
+    // style tiles
+    lines: s('<path d="M5 7h14M5 11h14M5 15h9"/>'),
+    bigwords: s('<path d="M3 17 7 7l4 10M4.5 13.5h5M13 17l3.2-8 3.3 8M14 14.5h4.4"/>'),
+    lens: s('<circle cx="12" cy="12" r="8"/><path d="M12 4c2.5 2.5 2.5 13.5 0 16M4 12c3-1.5 13-1.5 16 0M6.5 6.5l11 11"/>'),
+    stars: s('<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7-5.6-1.9L10.1 9Z" fill="currentColor"/><path d="M18.5 3.5v3M17 5h3M5.5 16.5v3M4 18h3"/>'),
+    terminal: s('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 3 2-3 2M12.5 15H17"/>'),
+    turntable: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>'),
+    sleeve: s('<rect x="3.5" y="6" width="11" height="12.5" rx="2"/><path d="M14.5 7.5a5.5 5.5 0 0 1 0 9.5"/><path d="M17.5 9a5.5 5.5 0 0 1 0 6.5"/>'),
+    aura: s('<path d="M12 4.5 13.6 10.4 19.5 12l-5.9 1.6L12 19.5l-1.6-5.9L4.5 12l5.9-1.6Z"/><circle cx="18.5" cy="5.5" r="1" fill="currentColor"/>'),
+    live: s('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 20.5h8M10.5 9l4 2-4 2Z"/>'),
+    // player
+    play: s('<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L8.5 3.74A1 1 0 0 0 7 4.6Z"/>', true),
+    pause: s('<rect x="5.5" y="4" width="4.6" height="16" rx="1.3"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.3"/>', true),
+    next: s('<path d="M3 5.6v12.8a.9.9 0 0 0 1.4.75L13 13.3v5.1a.9.9 0 0 0 1.4.75l8.6-6.4a.9.9 0 0 0 0-1.5L14.4 4.85A.9.9 0 0 0 13 5.6v5.1L4.4 4.85A.9.9 0 0 0 3 5.6Z"/>', true),
+    prev: s('<path d="M21 5.6v12.8a.9.9 0 0 1-1.4.75L11 13.3v5.1a.9.9 0 0 1-1.4.75L1 12.75a.9.9 0 0 1 0-1.5L9.6 4.85a.9.9 0 0 1 1.4.75v5.1l8.6-5.85A.9.9 0 0 1 21 5.6Z"/>', true),
+    quote: s('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5Z"/>'),
+    timer: s('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/>'),
+    notes: s('<path d="M6 3.5h9l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 7.5h4"/>'),
+    sun: s('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    cloud: s('<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.2 4.7 4.7 0 0 0 7 18.5Z"/>'),
+    rain: s('<path d="M7 15.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 6.2 4.7 4.7 0 0 0 7 15.5Z"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/>'),
+    volume: s('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/>'),
+    mute: s('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>'),
+    bolt: s('<path d="M13 2.5 4.5 13.5h6.5l-1 8 8.5-11h-6.5Z"/>', true),
+    close: s('<path d="M6 6l12 12M18 6 6 18"/>'),
+    expand: s('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
+    check: s('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+    airpod: s('<path d="M9.2 3.5c-2.6 0-4.2 1.9-4.2 4.3 0 2.3 1.6 4 3.6 4.2v7.4c0 .9.6 1.6 1.4 1.6s1.4-.7 1.4-1.6V8c0-2.6-.6-4.5-2.2-4.5Z" fill="currentColor"/>'),
+    airpods: s('<path d="M7.2 4C5 4 3.8 5.6 3.8 7.6s1.3 3.4 3 3.5v6.4c0 .8.5 1.4 1.2 1.4s1.2-.6 1.2-1.4V7.3C9.2 5.1 8.6 4 7.2 4ZM16.8 4c2.2 0 3.4 1.6 3.4 3.6s-1.3 3.4-3 3.5v6.4c0 .8-.5 1.4-1.2 1.4s-1.2-.6-1.2-1.4V7.3c0-2.2.6-3.3 2-3.3Z" fill="currentColor"/>'),
+  };
+})();

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src https:; media-src 'self' data: blob: mediastream:">
+  <link rel="stylesheet" href="island.css">
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="island" id="island">
+      <div class="layer compact" id="compact">
+        <div class="c-left"><div class="c-art" id="cArt"></div></div>
+        <div class="c-mid"><div class="c-title" id="cTitle"></div></div>
+        <div class="c-right"><div class="bars" id="cBars"></div><div class="c-timer" id="cTimer"></div></div>
+      </div>
+      <div class="layer moment" id="moment"></div>
+      <div class="layer open" id="open">
+        <div class="pages" id="pages"></div>
+        <div class="dots" id="dots"></div>
+      </div>
+    </div>
+    <div class="michael" id="michael"><span></span></div>
+  </div>
+  <script src="defaults.js"></script>
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script src="sounds.js"></script>
+  <script src="island.js"></script>
+</body>
+</html>
